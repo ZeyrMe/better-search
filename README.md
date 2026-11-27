@@ -9,6 +9,13 @@
 ![Standalone](https://img.shields.io/badge/独立运行-支持-blue)
 ![License](https://img.shields.io/badge/License-MIT-lightgrey)
 
+| 项目 | 说明 |
+|---|---|
+| 当前版本 | `0.2.0` |
+| 兼容范围 | MaiBot `1.4.8+` / SDK `2.23.0` |
+| 额外依赖 | `httpx`、`beautifulsoup4` |
+| 问题反馈 | [GitHub Issues](https://github.com/ZeyrMe/better-search/issues) |
+
 ## 功能介绍
 
 - **免配置开箱即用**：默认自带公开免密钥降级搜索源；配置多后端时按频道设定顺序自动故障转移。
@@ -23,9 +30,18 @@
 
 ## 如何使用
 
-1. 将 `better-search/` 放入宿主 `plugins/` 目录并重启（建议在 `model_config.toml` 中清空 `web_search` 任务，避免重复）。
-2. 在 **搜索频道** 中维护需要的搜索用途与限定网站；若有 Tavily、Exa、Brave 或 SearXNG 等后端，可在 **搜索引擎配置** 中添加。
+1. **安装插件**（通过插件市场安装时会自动安装依赖；手动克隆需确认宿主的 Python 环境已安装 `httpx` 和 `beautifulsoup4`）：
+   ```bash
+   cd /path/to/MaiBot/plugins
+   git clone https://github.com/ZeyrMe/better-search.git
+   ```
+2. 重启后在 **搜索频道** 中维护需要的搜索用途与限定网站；若有 Tavily、Exa、Brave 或 SearXNG 等后端，可在 **搜索引擎配置** 中添加。
 3. 在顶部控制台点击 **一键后端连通检查** 确认各个后端工作正常。
+
+## 使用前注意
+
+- **避免与宿主自带联网工具冲突**：建议清空宿主 `model_config.toml` 中 `[model_task_config.web_search]` 对应的任务配置，防止模型在同一轮里混淆两个搜索工具；若希望复用宿主搜索能力，也可在 `backends` 里直接添加一个 `kind = "host_web"` 的后端。
+- **零配置免密钥兜底**：`backends` 留空时会使用内置的 DuckDuckGo / Bing HTML 降级搜索；若服务器网络访问境外免费搜索源不稳定，推荐填写一个稳定的 Tavily 或自建 SearXNG 后端。
 
 <details>
 <summary>config.toml 配置示例</summary>
@@ -89,3 +105,12 @@ python3.13 -m venv .venv
 ```
 
 </details>
+
+## 同系列插件
+
+- [麦设（mai-profile）](https://github.com/ZeyrMe/mai-profile) — 一个更加灵活的麦麦人设扩展
+- [群关系（mai-circle）](https://github.com/ZeyrMe/mai-circle) — 可以自定义的人物标识和好感度系统
+- [今天是什么日子（mai-calendar）](https://github.com/ZeyrMe/mai-calendar) — 为麦麦提供日历、节假日与待办事项支持
+- [更好的搜索（better-search）](https://github.com/ZeyrMe/better-search) — 更自然的搜索，以及更丰富的搜索配置与网页抓取
+- [麦麦见闻（mai-insights）](https://github.com/ZeyrMe/mai-insights) — 订阅资讯与群聊话题，支持主动分享与聊天总结
+- [麦的一天（mai-day）](https://github.com/ZeyrMe/mai-day) — 为麦麦提供日常作息、日程安排与夜间安静控制

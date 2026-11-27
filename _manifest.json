@@ -1,9 +1,9 @@
 {
   "manifest_version": 2,
   "id": "zeyr.better-search",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "name": "更好的麦麦联网搜索",
-  "description": "更自然的麦麦联网搜索与网页正文抓取工具：零配置免 API Key 开箱可用，支持 Tavily、Exa、Brave、SearXNG 及复用宿主搜索多源降级；可按用途划分搜索频道与限定网站，可选后台自动查链接背景，支持白名单与 WebUI 连通测试。",
+  "description": "更自然的麦麦联网搜索与网页正文抓取工具：零配置免 API Key 开箱可用，支持 Tavily、博查、Exa、Brave、Serper、Jina、SearXNG、复用宿主搜索与自定义规则自动切换；可按用途划分搜索频道与限定网站，可选后台自动查链接背景，支持白名单与 WebUI 连通测试。",
   "author": {
     "name": "zeyr",
     "url": "https://github.com/ZeyrMe"

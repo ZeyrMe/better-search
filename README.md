@@ -2,7 +2,7 @@
 
 更自然的麦麦联网搜索与网页正文抓取工具：零配置免 API Key 开箱可用，支持 Tavily、博查、Exa、Brave、Serper、Jina、SearXNG、复用宿主搜索与自定义规则自动切换；可按用途划分搜索频道与限定网站，可选后台自动查链接背景，支持白名单与 WebUI 连通测试。
 
-![Version](https://img.shields.io/badge/version-0.2.0-brightgreen)
+![Version](https://img.shields.io/badge/version-0.3.0-brightgreen)
 ![MaiBot](https://img.shields.io/badge/MaiBot-1.4.8%2B-2f81f7)
 ![SDK](https://img.shields.io/badge/SDK-2.23.0-0e8a16)
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776ab)
@@ -11,7 +11,7 @@
 
 | 项目 | 说明 |
 |---|---|
-| 当前版本 | `0.2.0` |
+| 当前版本 | `0.3.0` |
 | 兼容范围 | MaiBot `1.4.8+` / SDK `2.23.0` |
 | 额外依赖 | `httpx`、`beautifulsoup4`、`trafilatura`、`charset-normalizer` |
 | 问题反馈 | [GitHub Issues](https://github.com/ZeyrMe/better-search/issues) |

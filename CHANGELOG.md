@@ -2,7 +2,7 @@
 
 本日志遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范。
 
-## [Unreleased]
+## [0.3.0] - 2026-11-27
 
 ### 新增
 - **主流源与规则提取扩展**：内置 `tavily`、`exa`、`brave`、`bocha`（博查）、`serper`、`jina` 官方默认地址并支持自定义地址覆盖；补齐 SearXNG 分类/引擎参数映射，以及 `json_engine` / `xpath` 规则提取与 Chrome 风格 `%s` 模板直查。

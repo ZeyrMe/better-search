@@ -1,6 +1,6 @@
 # 更好的麦麦联网搜索（better-search）
 
-更自然的麦麦联网搜索与网页正文抓取工具：零配置免 API Key 开箱可用，支持 Tavily、Exa、Brave、SearXNG 及复用宿主搜索多源降级；可按用途划分搜索频道与限定网站，可选后台自动查链接背景，支持白名单与 WebUI 连通测试。
+更自然的麦麦联网搜索与网页正文抓取工具：零配置免 API Key 开箱可用，支持 Tavily、博查、Exa、Brave、Serper、Jina、SearXNG、复用宿主搜索与自定义规则自动切换；可按用途划分搜索频道与限定网站，可选后台自动查链接背景，支持白名单与 WebUI 连通测试。
 
 ![Version](https://img.shields.io/badge/version-0.2.0-brightgreen)
 ![MaiBot](https://img.shields.io/badge/MaiBot-1.4.8%2B-2f81f7)
@@ -18,19 +18,19 @@
 
 ## 功能介绍
 
-- **免配置开箱即用**：不配密钥也能先用内置免费搜索；新增 `tavily`、`exa`、`brave`、`bocha`（博查）、`serper`、`jina`、`searxng` 与 `host_web` 时，主流接口自动补全官方地址，也支持填自定义地址或反代覆盖。
-- **支持专用搜索规则与网站直查**：除常规接口外，支持按 SearXNG 风格声明 JSON / XPath 规则提取任意网站结果，或填 Chrome 风格 `%s` 搜索模板直接抓取词条正文。
-- **按用途划分搜索频道**：只向模型暴露能力频道代号与说明（如 `general`、`game`、`wiki`），不暴露底层搜索引擎名称；配置 `sites` 自动限定站内检索，`auto_attach` 在常规搜索时并发附带，结果按频道轮转合并避免被挤掉。
-- **三层网页正文抓取与安全护栏**：采用编码自动识别与 `trafilatura` 正文抽取，遇到 `403`/验证页/动态空壳自动按 `本地抽取 → 宿主联网 → Reader 服务` 依次回退，同时严守公网校验并放行你显式配置的自建内网服务与系统代理。
+- **免配置开箱即用**：不配密钥也能先用内置免费搜索；新增 `tavily`、`exa`、`brave`、`bocha`（博查）、`serper`、`jina`、`searxng` 与 `host_web` 时，主流接口自动补全官方地址，也支持填自定义地址或代理地址。
+- **支持专用搜索规则与网站直查**：除常规接口外，支持通过 JSON / XPath 规则提取任意网站结果，或填 Chrome 风格 `%s` 搜索模板直接抓取词条正文。
+- **按用途划分搜索频道**：只向模型暴露能力频道代号与说明（如 `general`、`game`、`wiki`），不暴露底层搜索引擎名称；配置 `sites` 自动限定站内检索，`auto_attach` 在常规搜索时并发附带，多个并发频道的结果会交错合并。
+- **三层网页正文抓取与安全护栏**：采用编码自动识别与正文抽取，遇到 `403`/验证拦截或需要渲染的空白页面时，按 `本地抽取 → 宿主联网 → Reader 服务` 依次尝试；同时遵守外链安全校验，支持系统代理与管理员显式配置的自建内网服务。
 
 ## 效果示例
 
 - **按频道与站点搜索**：配置好 `game`（限定百科/攻略域名）和 `wiki` 频道后，问到游戏机制时自动拼接 `site:` 定向查询，模型只看到能力代号而不知道底层引擎名。
-- **网页正文读取与分段翻页**：群友发来一篇长文章链接，调用 `smart_fetch` 提取清洗后的正文并缓存；超长页面可通过 `offset` 继续分段读取，遇到验证拦截或空壳自动切换下一级抓取方案。
+- **网页正文读取与分段翻页**：群友发来一篇长文章链接，调用 `smart_fetch` 提取清洗后的正文并缓存；超长页面可通过 `offset` 继续分段读取，遇到验证拦截或空白页面会自动切换下一级抓取方案。
 
 ## 如何使用
 
-1. **安装插件**（通过插件市场安装时会自动安装依赖；手动克隆时按 Manifest 安装依赖）：
+1. **安装插件**（通过插件市场安装时会自动安装依赖；手动克隆需确认宿主的 Python 环境已安装 `httpx`、`beautifulsoup4`、`trafilatura` 和 `charset-normalizer`）：
    ```bash
    cd /path/to/MaiBot/plugins
    git clone https://github.com/ZeyrMe/better-search.git
@@ -42,12 +42,12 @@
 
 - **与宿主自带搜索共存不打架**：如果之前已经在 MaiBot 里配置好了联网搜索，无需删掉原有配置——默认开启的「合并宿主搜索入口」会在生效会话中自动收起重复入口，让模型只看到统一工具，同时你可以在后端池添加 `host_web` 或在抓取链中复用宿主的搜索与网页读取服务。
 - **专用频道与兜底策略**：未填写 `backends` 的频道会按通用策略尝试并在必要时使用内置免费源兜底；如果某频道显式指定了专用 `backends`，就只会按你指定的后端依次切换，不会混入无关通用结果。
-- **代理与内网自建服务**：默认会自动跟随系统或容器代理（`proxy_mode = "env"`），可在「网络与代理」分组改成直连或指定代理；管理员配置的内网 SearXNG 或自建 Reader 可直接访问，而网页抓取仍严格校验目标外链防止内网穿透。
+- **代理与内网自建服务**：默认会自动跟随系统或容器代理（`proxy_mode = "env"`），可在「网络与代理」分组改成直连或指定代理；管理员配置的内网 SearXNG 或自建 Reader 可直接访问，而网页抓取仍严格校验目标外链，防止访问未授权的本地或内网地址。
 
 <details>
 <summary>进阶：将本插件注册为宿主全局原生联网适配器</summary>
 
-如果希望整个实例统一沿用宿主的原生工具入口（`web_search` / `web_fetch` + `read_tool_result`），且全实例所有群聊和私聊都允许使用联网能力，可在 `config.toml` 开启 `native_web_adapter_enabled = true`，并在宿主 `model_config.toml` 的 `[web.services]` 中选用 `adapter = "plugin:zeyr.better-search/zeyr.better-search.web"`。该模式通过宿主统一透传查询词与结果数量，会自动跳过 `host_web` 回退以避免循环调用。
+如果希望整个实例统一沿用宿主的原生工具入口（`web_search` / `web_fetch` + `read_tool_result`），且全实例所有群聊和私聊都允许使用联网能力，可在 `config.toml` 开启 `native_web_adapter_enabled = true`，并在宿主 `model_config.toml` 的 `[web.services]` 中选用 `adapter = "plugin:zeyr.better-search/zeyr.better-search.web"`。该模式由宿主统一传入查询词与结果数量，会自动跳过 `host_web` 以避免重复调用。
 
 </details>
 
@@ -59,7 +59,7 @@ enabled = true
 
 [[backends]]
 name = "main_search"
-kind = "tavily"                                      # duckduckgo | bing | searxng | brave | exa | tavily | json | host_web
+kind = "tavily"                                      # tavily | bocha | exa | brave | serper | jina | searxng | duckduckgo | bing | json | host_web | json_engine | xpath | url_template
 api_key = "YOUR_API_KEY"
 
 [[channels]]
@@ -88,7 +88,7 @@ sites = ["zh.wikipedia.org"]
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
 | `channels` | `[general]` | 搜索频道列表，支持指定限定域名、时效、语言、地区和并发开关 |
-| `backends` | `[]` | 搜索引擎列表，支持 8 种协议；留空时自动使用免密钥默认源 |
+| `backends` | `[]` | 搜索引擎列表，支持 14 种接入方式；留空时自动使用免密钥默认源 |
 | `reader_fallback` | 默认关闭 | 高级设置：普通抓取正文过短时，拼接 Reader 前缀重新提取正文 |
 | `passive_peek` | 默认关闭 | 高级设置：开启后台自动搜索后，可异步抓取链接或陌生词背景写入上下文 |
 | `timeout_seconds` | `8.0` | 高级设置：单个搜索源或网页请求超时时间（秒） |
@@ -99,7 +99,7 @@ sites = ["zh.wikipedia.org"]
 | 类别 | 名称 | 说明 |
 |---|---|---|
 | 对话工具 | `smart_search(query, category, site, time_range)` | 按频道、指定站点和时间范围联网搜索资料 |
-| 对话工具 | `smart_fetch(url)` | 抓取并提取指定网页的正文内容（带内存缓存） |
+| 对话工具 | `smart_fetch(url, offset=0)` | 抓取并提取指定网页的正文内容，支持传入 `offset` 分段继续阅读（带内存缓存） |
 | 联动 API | `query(...)` / `fetch(url)` | 供 `mai-insights` 等插件调用检索与原文补全 |
 | WebUI 控件 | `一键后端连通检查` / `清空搜索与正文缓存` | 测试各搜索源可用性并查看模型当前可见的频道说明 |
 
@@ -128,4 +128,5 @@ python3.13 -m venv .venv
 - [麦记（麦麦日历与待办提醒）](https://github.com/ZeyrMe/mai-calendar) — 节假日调休自动同步、农历节气与待办提醒
 - [更好的麦麦联网搜索](https://github.com/ZeyrMe/better-search) — 免配置开箱可用的多源联网搜索与正文抓取
 - [麦麦见闻（资讯订阅与群聊总结）](https://github.com/ZeyrMe/mai-insights) — RSS 与观察群订阅、空闲分享与客观总结
+- [麦的一天（麦麦生活日程）](https://github.com/ZeyrMe/mai-day) — 日常作息模板、夜间安静与睡醒消息回顾
 - [麦的一天（麦麦生活日程）](https://github.com/ZeyrMe/mai-day) — 日常作息模板、夜间安静与睡醒消息回顾

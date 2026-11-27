@@ -83,7 +83,7 @@ class SearchSource(PluginConfigBase):
     )
     search_url: str = Field(
         default="",
-        description="支持 %s 或 {query} 占位的搜索页或接口地址模板，不填则用上方接口地址或官方默认地址。",
+        description="支持 %s 或 {query} 占位的搜索页或接口地址模板，不填则使用下方接口地址或官方默认地址。",
         json_schema_extra={
             "label": "搜索地址模板",
             "placeholder": "如 https://zh.moegirl.org.cn/index.php?search=%s；常规类型留空即可",
@@ -143,7 +143,7 @@ class SearchSource(PluginConfigBase):
     )
     endpoint: str = Field(
         default="",
-        description="接口地址或反代覆盖地址；主流接口留空即用官方地址，searxng/json 必填实际地址。",
+        description="接口地址或自定义代理/镜像地址；主流接口留空即用官方地址，searxng/json 必填实际地址。",
         json_schema_extra={
             "label": "接口地址",
             "placeholder": "tavily/exa/brave/bocha/serper/jina/host_web 可留空；其他填实际 URL",
@@ -254,7 +254,7 @@ class Channel(PluginConfigBase):
 
 
 class ReaderConfig(PluginConfigBase):
-    """普通抓取失败或得到动态空壳时，可交给独立 Reader 服务抽取正文。"""
+    """普通抓取失败或遇到需要浏览器渲染的空白网页时，可交给外部 Reader 服务提取正文。"""
 
     __ui_label__ = "网页正文提取"
     api_key: str = Field(

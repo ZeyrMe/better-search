@@ -1,9 +1,10 @@
 from typing import Literal
 
 from maibot_sdk import Field, PluginConfigBase
-from pydantic import field_validator, model_validator
+from pydantic import AliasChoices, field_validator, model_validator
 
 from .ecosystem import ScopeConfig
+from .network import NetworkConfig
 
 
 class Header(PluginConfigBase):
@@ -42,7 +43,22 @@ class SearchSource(PluginConfigBase):
             "placeholder": "取个简短英文字母代号（模型看不到），如 main_tavily",
         },
     )
-    kind: Literal["duckduckgo", "bing", "json", "searxng", "brave", "exa", "tavily", "host_web"] = Field(
+    kind: Literal[
+        "duckduckgo",
+        "bing",
+        "json",
+        "searxng",
+        "brave",
+        "exa",
+        "tavily",
+        "host_web",
+        "bocha",
+        "serper",
+        "jina",
+        "json_engine",
+        "xpath",
+        "url_template",
+    ] = Field(
         default="json",
         description="接入协议类型。",
         json_schema_extra={
@@ -56,9 +72,38 @@ class SearchSource(PluginConfigBase):
                 "duckduckgo": "duckduckgo（免密钥 HTML 抓取）",
                 "bing": "bing（免密钥 HTML 抓取）",
                 "json": "json（自定义 JSON 接口模板）",
+                "bocha": "博查（国内网页搜索）",
+                "serper": "Serper（Google 搜索 API）",
+                "jina": "Jina Search",
+                "json_engine": "声明式 JSON 提取",
+                "xpath": "声明式 XPath 提取",
+                "url_template": "URL 模板转正文",
             },
         },
     )
+    search_url: str = Field(default="", json_schema_extra={"label": "自定义 URL 模板"})
+    results_query: str = Field(
+        default="",
+        validation_alias=AliasChoices("results_query", "results_xpath"),
+        json_schema_extra={"label": "结果路径"},
+    )
+    url_query: str = Field(
+        default="url",
+        validation_alias=AliasChoices("url_query", "url_xpath"),
+        json_schema_extra={"label": "链接路径"},
+    )
+    title_query: str = Field(
+        default="title",
+        validation_alias=AliasChoices("title_query", "title_xpath"),
+        json_schema_extra={"label": "标题路径"},
+    )
+    content_query: str = Field(
+        default="content",
+        validation_alias=AliasChoices("content_query", "content_xpath"),
+        json_schema_extra={"label": "摘要路径"},
+    )
+    categories: list[str] = Field(default_factory=list, json_schema_extra={"label": "SearXNG 分类"})
+    engines: list[str] = Field(default_factory=list, json_schema_extra={"label": "SearXNG 引擎"})
     endpoint: str = Field(
         default="",
         description="搜索接口地址模板，支持 {query} 占位。",
@@ -172,9 +217,14 @@ class Channel(PluginConfigBase):
 
 
 class ReaderConfig(PluginConfigBase):
-    """普通抓取拿到的正文较少时（例如前端动态渲染页面），可改用外部 Reader 服务提取正文。所有请求均受公网地址与容量限制保护。"""
+    """普通抓取失败或得到动态空壳时，可交给独立 Reader 服务抽取正文。"""
 
     __ui_label__ = "网页正文提取"
+    api_key: str = Field(
+        default="",
+        description="只发送给配置的 Reader 服务。",
+        json_schema_extra={"label": "正文服务密钥", "input_type": "password"},
+    )
     enabled: bool = Field(
         default=False,
         description="普通抓取正文少于阈值字数时，改用 Reader 服务重抓。",
@@ -186,12 +236,12 @@ class ReaderConfig(PluginConfigBase):
     )
     url_prefix: str = Field(
         default="",
-        description="Reader 转换接口前缀，会把目标网页链接直接拼在末尾。",
+        description="Reader 服务 URL 前缀，允许管理员明确配置私有实例。",
         json_schema_extra={
             "label": "Reader 前缀",
             "order": 2,
             "placeholder": "填写 Reader 服务地址前缀，如 https://r.jina.ai/",
-            "hint": "开启后必填，必须是公网 http/https 地址；程序会在原 URL 前直接拼上该前缀抓取。",
+            "hint": "填写 Reader 服务前缀，如 https://r.jina.ai/；只把网页 URL 交给该服务。",
         },
     )
     min_chars: int = Field(
@@ -295,6 +345,29 @@ class PluginInfo(PluginConfigBase):
 
 
 class Config(PluginConfigBase):
+    network: NetworkConfig = Field(default_factory=NetworkConfig)
+    native_web_adapter_enabled: bool = Field(
+        default=False,
+        description="允许宿主调用本插件的全局联网适配器。仅用于未限制会话范围的实例。",
+        json_schema_extra={"label": "宿主原生适配器", "hidden": True},
+    )
+    takeover_host_web_tools: bool = Field(
+        default=True,
+        description="在本插件生效的会话中，用插件工具替代同类宿主工具，保留宿主服务配置以供复用。",
+        json_schema_extra={"label": "自动协调宿主联网工具"},
+    )
+    fetch_chain: list[Literal["local", "host_web", "reader"]] = Field(
+        default_factory=lambda: ["local", "host_web", "reader"],
+        description="按顺序尝试本地提取、宿主联网和配置的正文服务。",
+        json_schema_extra={"label": "网页抓取顺序"},
+    )
+    fetch_concurrency: int = Field(
+        default=4,
+        ge=1,
+        le=16,
+        description="允许同时执行的正文抓取数。",
+        json_schema_extra={"label": "正文抓取并发"},
+    )
     scope: ScopeConfig = Field(default_factory=ScopeConfig, description="独立控制哪些群或人允许用搜索")
     show_advanced: bool = Field(
         default=False,
@@ -312,7 +385,7 @@ class Config(PluginConfigBase):
         json_schema_extra={
             "label": "启用搜索",
             "order": 1,
-            "hint": "为避免与宿主自带搜索工具重复，切换使用本插件时建议清空 model_config.toml 中的 web_search 任务。",
+            "hint": "保留宿主联网配置也能使用。默认在插件生效的会话里合并重复工具。",
         },
     )
     channels: list[Channel] = Field(
@@ -334,6 +407,11 @@ class Config(PluginConfigBase):
         },
     )
     reader_fallback: ReaderConfig = Field(default_factory=ReaderConfig)
+    fetch_readers: list[ReaderConfig] = Field(
+        default_factory=list,
+        description="正文服务列表，进入正文服务阶段后按填写顺序尝试。旧版单一正文服务仍可作为最后备用。",
+        json_schema_extra={"label": "正文服务列表"},
+    )
     passive_peek: PeekConfig = Field(default_factory=PeekConfig)
     sources: list[SearchSource] = Field(
         default_factory=list,
@@ -402,7 +480,7 @@ class Config(PluginConfigBase):
         json_schema_extra={"label": "下载字节上限", "hidden": True},
     )
     user_agent: str = Field(
-        default="zeyr-better-search/0.1",
+        default="",
         description="请求 User-Agent",
         json_schema_extra={"label": "请求 UA", "hidden": True},
     )

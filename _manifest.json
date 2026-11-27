@@ -33,6 +33,24 @@
       "type": "python_package",
       "name": "beautifulsoup4",
       "version_spec": "<5,>=4.13"
+    },
+    {
+      "type": "python_package",
+      "name": "trafilatura",
+      "version_spec": "<3,>=2"
+    },
+    {
+      "type": "python_package",
+      "name": "charset-normalizer",
+      "version_spec": "<4,>=3.4"
+    }
+  ],
+  "llm_providers": [
+    {
+      "client_type": "zeyr.better-search.web",
+      "name": "Better Search Web Adapter",
+      "description": "通过 better-search 提供联网搜索和网页正文提取",
+      "version": "1.0.0"
     }
   ],
   "capabilities": [
@@ -40,7 +58,8 @@
     "api.call",
     "llm.generate",
     "maisaka.context.append",
-    "web.search"
+    "web.search",
+    "web.fetch"
   ],
   "i18n": {
     "default_locale": "zh-CN",

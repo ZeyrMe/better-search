@@ -52,7 +52,27 @@ async def test_channel_fanout_directed_query_and_anonymous_results():
     assert "game：游戏资料" in p.capability_description()
 
 
-async def test_reader_fallback_reuses_guarded_request_and_no_recursive_fetch():
+async def test_native_host_adapter_is_explicit_and_avoids_host_web_recursion():
+    p = module.Plugin()
+    p.set_plugin_config({"plugin": {"config_version": "0.1.0"}, "native_web_adapter_enabled": True})
+    p.search = AsyncMock(return_value={"results": [{"title": "A", "url": "https://example.com/a"}]})
+    p.fetch = AsyncMock(
+        return_value={"success": True, "url": "https://example.com/a", "title": "A", "text": "body"}
+    )
+    results = await p.web_adapter("web_search", {"query": "test", "max_results": 3})
+    page = await p.web_adapter("web_fetch", {"url": "https://example.com/a"})
+    assert results["results"][0]["title"] == "A"
+    assert page["content"] == "body"
+    assert p.search.await_args.kwargs == {"exclude_host": True}
+    assert p.fetch.await_args.kwargs == {"exclude_host": True, "complete": True}
+    p.config.scope.mode = "whitelist"
+    with pytest.raises(ValueError, match="未启用"):
+        await p.web_adapter("web_search", {"query": "test"})
+
+
+async def test_reader_fallback_reuses_guarded_request_and_no_recursive_fetch(monkeypatch):
+    monkeypatch.setattr(module, "pinned_url", AsyncMock(return_value=None))
+
     p = module.Plugin()
     p.set_plugin_config(
         {
@@ -69,6 +89,36 @@ async def test_reader_fallback_reuses_guarded_request_and_no_recursive_fetch():
     value = await p.fetch("https://page.example/a")
     assert value["text"] == "readable article"
     assert p.request.await_args_list[1].args[0] == "https://reader.example/https://page.example/a"
+
+
+async def test_reader_chain_advances_and_paginates_cached_text(monkeypatch):
+    monkeypatch.setattr(module, "pinned_url", AsyncMock(return_value=None))
+    p = module.Plugin()
+    p.set_plugin_config(
+        {
+            "plugin": {"config_version": "0.1.0"},
+            "fetch_chain": ["local", "reader"],
+            "fetch_readers": [
+                {"enabled": True, "url_prefix": "http://reader-one:8080"},
+                {"enabled": True, "url_prefix": "https://reader.example"},
+            ],
+        }
+    )
+    size = p.config.max_body_chars
+    p.request = AsyncMock(
+        side_effect=[
+            (b"<html>shell</html>", "utf-8", "text/html"),
+            ValueError("blocked"),
+            (b"a" * (size + 4), "utf-8", "text/plain"),
+        ]
+    )
+    url = "https://page.example/a"
+    first = await p.fetch(url)
+    second = await p.fetch(url, offset=first["next_offset"])
+    assert first["truncated"] and second["text"] == "aaaa"
+    assert not second["truncated"] and second["next_offset"] is None
+    assert p.request.await_args_list[1].args[0] == f"http://reader-one:8080/{url}"
+    assert p.request.await_args_list[2].args[0] == f"https://reader.example/{url}"
 
 
 async def test_background_peek_appends_context_without_sending():
@@ -111,3 +161,28 @@ async def test_channel_language_region_and_period_reach_supported_backend():
     url = p.request.await_args.args[0]
     assert "search_lang=zh" in url and "country=CN" in url and "freshness=pw" in url
     assert value["results"][0]["source"] == "general"
+
+
+async def test_channel_tries_backends_in_its_own_priority_order():
+    p = module.Plugin()
+    p.set_plugin_config(
+        {
+            "plugin": {"config_version": "0.1.0"},
+            "channels": [{"name": "general", "backends": ["preferred", "other"]}],
+            "backends": [
+                {"name": "other", "kind": "brave", "endpoint": "https://other.example/"},
+                {"name": "preferred", "kind": "brave", "endpoint": "https://preferred.example/"},
+            ],
+        }
+    )
+    p.request = AsyncMock(
+        side_effect=[
+            ValueError("blocked"),
+            (b'{"results":[{"url":"https://news.example/a","title":"x"}]}', "utf-8", "application/json"),
+        ]
+    )
+    assert (await p.search("test"))["available"]
+    assert [call.args[0] for call in p.request.await_args_list] == [
+        "https://preferred.example/",
+        "https://other.example/",
+    ]

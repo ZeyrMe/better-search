@@ -13,7 +13,7 @@
 |---|---|
 | 当前版本 | `0.2.0` |
 | 兼容范围 | MaiBot `1.4.8+` / SDK `2.23.0` |
-| 额外依赖 | `httpx`、`beautifulsoup4` |
+| 额外依赖 | `httpx`、`beautifulsoup4`、`trafilatura`、`charset-normalizer` |
 | 问题反馈 | [GitHub Issues](https://github.com/ZeyrMe/better-search/issues) |
 
 ## 功能介绍
@@ -30,7 +30,7 @@
 
 ## 如何使用
 
-1. **安装插件**（通过插件市场安装时会自动安装依赖；手动克隆需确认宿主的 Python 环境已安装 `httpx` 和 `beautifulsoup4`）：
+1. **安装插件**（通过插件市场安装时会自动安装依赖；手动克隆时按 Manifest 安装依赖）：
    ```bash
    cd /path/to/MaiBot/plugins
    git clone https://github.com/ZeyrMe/better-search.git
@@ -40,7 +40,8 @@
 
 ## 使用前注意
 
-- **避免与宿主自带联网工具冲突**：建议清空宿主 `model_config.toml` 中 `[model_task_config.web_search]` 对应的任务配置，防止模型在同一轮里混淆两个搜索工具；若希望复用宿主搜索能力，也可在 `backends` 里直接添加一个 `kind = "host_web"` 的后端。
+- **与宿主联网工具协同**：生效会话中默认接管 Planner 可见的 `web_search` / `web_fetch` 工具，避免重复工具竞争；默认后端链仍可显式添加 `kind = "host_web"`，复用宿主搜索和正文提取服务。宿主原生适配器只接受 query/count 或 URL，因此站点及时效筛选由本插件通过查询词定向，不能保证每个上游严格执行。
+- **作为宿主原生适配器**：只有在所有会话均可使用联网功能的实例上，才适合设置 `native_web_adapter_enabled = true`，并在宿主的 `web.services` 中使用 `adapter = "plugin:zeyr.better-search/zeyr.better-search.web"`，再从宿主功能分配选中该服务。原生入口只接收查询词、结果数量和 URL；宿主负责正文分段，该模式跳过 `host_web` 回退以避免递归。
 - **零配置免密钥兜底**：`backends` 留空时会使用内置的 DuckDuckGo / Bing HTML 降级搜索；若服务器网络访问境外免费搜索源不稳定，推荐填写一个稳定的 Tavily 或自建 SearXNG 后端。
 
 <details>

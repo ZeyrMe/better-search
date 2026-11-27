@@ -1,7 +1,12 @@
 # Generated from config_models.py; instance config.toml stays local.
+native_web_adapter_enabled = false
+takeover_host_web_tools = true
+fetch_chain = ["local", "host_web", "reader"]
+fetch_concurrency = 4
 show_advanced = false
 enabled = true
 backends = []
+fetch_readers = []
 sources = []
 preferred_domains = []
 domain_routes = []
@@ -11,7 +16,13 @@ cache_minutes = 30
 max_cache_entries = 128
 max_body_chars = 12000
 max_response_bytes = 2000000
-user_agent = "zeyr-better-search/0.1"
+user_agent = ""
+
+[network]
+proxy_mode = "env"
+proxy_url = ""
+total_timeout_seconds = 20
+user_agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 [scope]
 mode = "all"
@@ -38,6 +49,7 @@ lang = ""
 region = ""
 
 [reader_fallback]
+api_key = ""
 enabled = false
 url_prefix = ""
 min_chars = 100
@@ -55,6 +67,13 @@ instruction = "看看这段对话里有没有提到大家可能不太熟的新�
 [[default_sources]]
 name = "duckduckgo"
 kind = "duckduckgo"
+search_url = ""
+results_query = ""
+url_query = "url"
+title_query = "title"
+content_query = "content"
+categories = []
+engines = []
 endpoint = "https://html.duckduckgo.com/html/?q={query}"
 api_key = ""
 headers = []
@@ -65,6 +84,13 @@ enabled = true
 [[default_sources]]
 name = "bing"
 kind = "bing"
+search_url = ""
+results_query = ""
+url_query = "url"
+title_query = "title"
+content_query = "content"
+categories = []
+engines = []
 endpoint = "https://www.bing.com/search?q={query}"
 api_key = ""
 headers = []

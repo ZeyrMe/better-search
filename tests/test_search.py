@@ -23,7 +23,7 @@ async def test_json_source_fallback_and_cache(plugin, monkeypatch):
     plugin.config.sources = [SearchSource(name="local", kind="json", endpoint="https://x.test?q={query}")]
     calls = []
 
-    async def fake_request(url, *, headers=None, payload=None):
+    async def fake_request(url, *, headers=None, payload=None, trusted_target=False):
         calls.append(url)
         return b'{"results":[{"title":"A","url":"https://example.com/a"}]}', "utf-8", "application/json"
 
@@ -33,6 +33,33 @@ async def test_json_source_fallback_and_cache(plugin, monkeypatch):
     assert first["results"][0]["title"] == "A"
     assert second == first
     assert len(calls) == 1
+
+
+def test_configured_backend_keeps_free_fallback_sources(plugin):
+    from test_better_search.config_models import SearchSource
+
+    plugin.config.sources = [SearchSource(name="paid", kind="json", endpoint="https://paid.example/search")]
+    assert [source.name for source in plugin.sources()] == ["paid", "duckduckgo", "bing"]
+
+
+def test_json_engine_accepts_searxng_style_jsonpath(plugin):
+    from test_better_search.config_models import SearchSource
+
+    source = SearchSource(
+        name="engine",
+        kind="json_engine",
+        endpoint="https://search.example/?q={query}",
+        results_query="$.results[*]",
+        url_query="link",
+        title_query="title",
+        content_query="snippet",
+    )
+    rows = plugin.parse_json_results(
+        '{"results":[{"link":"https://example.com/a","title":"A","snippet":"B"}]}', source
+    )
+    assert rows == [
+        {"url": "https://example.com/a", "title": "A", "snippet": "B", "source": "engine", "published_at": ""}
+    ]
 
 
 @pytest.mark.asyncio
@@ -161,8 +188,8 @@ async def test_tavily_adapter_uses_json_post(plugin, monkeypatch):
     ]
     calls = []
 
-    async def request(url, *, headers=None, payload=None):
-        calls.append(payload)
+    async def request(url, *, headers=None, payload=None, trusted_target=False):
+        calls.append((headers, payload))
         return (
             b'{"results":[{"title":"A","url":"https://example.com/a","content":"summary"}]}',
             "utf-8",
@@ -172,7 +199,7 @@ async def test_tavily_adapter_uses_json_post(plugin, monkeypatch):
     monkeypatch.setattr(plugin, "request", request)
     result = await plugin.search("hello")
     assert result["available"]
-    assert calls == [{"api_key": "instance-key", "query": "hello", "max_results": 5}]
+    assert calls == [({"Authorization": "Bearer instance-key"}, {"query": "hello", "max_results": 5})]
     assert result["results"][0]["snippet"] == "summary"
 
 

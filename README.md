@@ -106,7 +106,14 @@ python3.13 -m venv .venv
 
 </details>
 
-## 同系列插件
+## 联动与同系列插件
+
+本插件可单独使用；与同系列插件一起安装时会自动联动：
+
+- **搭配 `mai-insights`**：见闻插件在整批汇总前会自动调用本插件的 `fetch` 接口，为摘要过短的 RSS 链接抓取正文以提升总结准确度。
+- **搭配 `mai-circle`**：生效范围 `[scope]` 支持使用 `@set:集合名` 与 `@tag:标签名` 引用公共名单。
+
+同系列插件：
 
 - [麦设（mai-profile）](https://github.com/ZeyrMe/mai-profile) — 一个更加灵活的麦麦人设扩展
 - [群关系（mai-circle）](https://github.com/ZeyrMe/mai-circle) — 可以自定义的人物标识和好感度系统

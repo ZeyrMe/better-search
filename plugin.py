@@ -84,6 +84,24 @@ def domain_matches(host, domain):
     return bool(domain) and (host == domain or host.endswith("." + domain))
 
 
+_HEALTH_LABELS = {
+    "ok": "正常",
+    "empty_results": "无结果",
+    "blocked": "被验证页拦截",
+    "timeout": "请求超时",
+    "redirect_denied": "跳转受限",
+    "invalid_content": "内容无法提取",
+    "too_large": "响应超出上限",
+    "invalid_address": "地址格式无效",
+    "ValueError": "配置或解析异常",
+    "TimeoutError": "请求超时",
+    "HTTPStatusError": "接口返回异常状态",
+    "ConnectError": "网络连接失败",
+    "NetworkFailure": "网络请求失败",
+    "UnsafeTarget": "目标地址受限",
+}
+
+
 class Plugin(EcosystemMixin, MaiBotPlugin):
     config_model = Config
     config_widgets = EcosystemMixin.config_widgets + [
@@ -127,12 +145,17 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
             for backend, info in self.health.items():
                 if isinstance(info, dict):
                     ok = "正常" if info.get("ok") else "异常"
-                    detail = info.get("error") or (
-                        f"返回 {info.get('count', 0)} 条" if info.get("ok") else "连通失败"
+                    raw_err = str(info.get("error") or "")
+                    detail = (
+                        _HEALTH_LABELS.get(raw_err, raw_err)
+                        if raw_err
+                        else (f"返回 {info.get('count', 0)} 条" if info.get("ok") else "连通失败")
                     )
                     health_parts.append(f"{backend}（{ok}：{detail}）")
                 else:
-                    health_parts.append(f"{backend}（{info}）")
+                    raw = str(info)
+                    label = _HEALTH_LABELS.get(raw, f"请求异常（{raw}）")
+                    health_parts.append(f"{backend}（{label}）")
             health_line = "、".join(health_parts)
         else:
             health_line = "暂未检查（可点击上方“一键后端连通检查”测试）"

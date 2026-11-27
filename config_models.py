@@ -66,50 +66,87 @@ class SearchSource(PluginConfigBase):
             "enum_labels": {
                 "tavily": "tavily（填 api_key 即可，中文事实检索稳）",
                 "exa": "exa（填 api_key，语义搜索友好）",
-                "brave": "brave（填 api_key）",
-                "searxng": "searxng（填自建 SearXNG 接口地址）",
+                "brave": "brave（填 api_key，全球网页检索）",
+                "bocha": "bocha（博查国内搜索，需 api_key）",
+                "serper": "serper（Google 搜索接口，需 api_key）",
+                "jina": "jina（Jina 搜索，需 api_key）",
+                "searxng": "searxng（填自建 SearXNG 实例地址）",
                 "host_web": "host_web（直接复用宿主内置联网搜索）",
                 "duckduckgo": "duckduckgo（免密钥 HTML 抓取）",
                 "bing": "bing（免密钥 HTML 抓取）",
                 "json": "json（自定义 JSON 接口模板）",
-                "bocha": "博查（国内网页搜索）",
-                "serper": "Serper（Google 搜索 API）",
-                "jina": "Jina Search",
-                "json_engine": "声明式 JSON 提取",
-                "xpath": "声明式 XPath 提取",
-                "url_template": "URL 模板转正文",
+                "json_engine": "json_engine（通用 JSON 规则提取）",
+                "xpath": "xpath（通用网页 XPath 提取）",
+                "url_template": "url_template（Chrome 风格 %s 直查正文）",
             },
         },
     )
-    search_url: str = Field(default="", json_schema_extra={"label": "自定义 URL 模板"})
+    search_url: str = Field(
+        default="",
+        description="支持 %s 或 {query} 占位的搜索页或接口地址模板，不填则用上方接口地址或官方默认地址。",
+        json_schema_extra={
+            "label": "搜索地址模板",
+            "placeholder": "如 https://zh.moegirl.org.cn/index.php?search=%s；常规类型留空即可",
+        },
+    )
     results_query: str = Field(
         default="",
         validation_alias=AliasChoices("results_query", "results_xpath"),
-        json_schema_extra={"label": "结果路径"},
+        description="仅 json_engine 或 xpath 类型需要：填写定位结果列表的 JSON 路径或 XPath。",
+        json_schema_extra={
+            "label": "结果列表路径",
+            "placeholder": "仅规则提取填写，如 $.items 或 //div[@class='result']；其他留空",
+        },
     )
     url_query: str = Field(
         default="url",
         validation_alias=AliasChoices("url_query", "url_xpath"),
-        json_schema_extra={"label": "链接路径"},
+        description="仅 json_engine 或 xpath 类型需要：从单条结果提取网页链接的路径或 XPath。",
+        json_schema_extra={
+            "label": "结果链接路径",
+            "placeholder": "默认 url；XPath 可写 .//a/@href",
+        },
     )
     title_query: str = Field(
         default="title",
         validation_alias=AliasChoices("title_query", "title_xpath"),
-        json_schema_extra={"label": "标题路径"},
+        description="仅 json_engine 或 xpath 类型需要：从单条结果提取标题的路径或 XPath。",
+        json_schema_extra={
+            "label": "结果标题路径",
+            "placeholder": "默认 title；XPath 可写 .//h3",
+        },
     )
     content_query: str = Field(
         default="content",
         validation_alias=AliasChoices("content_query", "content_xpath"),
-        json_schema_extra={"label": "摘要路径"},
+        description="仅 json_engine 或 xpath 类型需要：从单条结果提取摘要正文的路径或 XPath。",
+        json_schema_extra={
+            "label": "结果摘要路径",
+            "placeholder": "默认 content；XPath 可写 .//p",
+        },
     )
-    categories: list[str] = Field(default_factory=list, json_schema_extra={"label": "SearXNG 分类"})
-    engines: list[str] = Field(default_factory=list, json_schema_extra={"label": "SearXNG 引擎"})
+    categories: list[str] = Field(
+        default_factory=list,
+        description="仅 searxng 类型需要：限定搜索分类名称（如 general、it、science）。",
+        json_schema_extra={
+            "label": "SearXNG 分类",
+            "placeholder": "仅 searxng 填写，例如 general、it；其他类型留空",
+        },
+    )
+    engines: list[str] = Field(
+        default_factory=list,
+        description="仅 searxng 类型需要：显式指定要调用的引擎名（如 wikipedia、github）。",
+        json_schema_extra={
+            "label": "SearXNG 引擎",
+            "placeholder": "仅 searxng 填写，例如 wikipedia、github；留空用实例默认",
+        },
+    )
     endpoint: str = Field(
         default="",
-        description="搜索接口地址模板，支持 {query} 占位。",
+        description="接口地址或反代覆盖地址；主流接口留空即用官方地址，searxng/json 必填实际地址。",
         json_schema_extra={
             "label": "接口地址",
-            "placeholder": "tavily/exa/brave/host_web 可留空；searxng/json 填 https://域名/search?q={query}",
+            "placeholder": "tavily/exa/brave/bocha/serper/jina/host_web 可留空；其他填实际 URL",
         },
     )
     api_key: str = Field(
@@ -222,8 +259,12 @@ class ReaderConfig(PluginConfigBase):
     __ui_label__ = "网页正文提取"
     api_key: str = Field(
         default="",
-        description="只发送给配置的 Reader 服务。",
-        json_schema_extra={"label": "正文服务密钥", "input_type": "password"},
+        description="仅发送给你自己配置的外部正文提取服务（例如 Jina Reader）。",
+        json_schema_extra={
+            "label": "正文服务密钥",
+            "input_type": "password",
+            "placeholder": "若使用带密钥的 Reader 服务填这里；不需要则留空",
+        },
     )
     enabled: bool = Field(
         default=False,
@@ -353,20 +394,29 @@ class Config(PluginConfigBase):
     )
     takeover_host_web_tools: bool = Field(
         default=True,
-        description="在本插件生效的会话中，用插件工具替代同类宿主工具，保留宿主服务配置以供复用。",
-        json_schema_extra={"label": "自动协调宿主联网工具"},
+        description="在启用本插件的会话里自动收起宿主自带搜索入口，只留统一的一套搜索与抓取工具，同时继续复用宿主服务。",
+        json_schema_extra={
+            "label": "合并宿主搜索入口",
+            "hint": "建议保持开启：既能保留宿主里配好的联网服务，又不会让模型面对两套重复工具不知怎么选。",
+        },
     )
     fetch_chain: list[Literal["local", "host_web", "reader"]] = Field(
         default_factory=lambda: ["local", "host_web", "reader"],
-        description="按顺序尝试本地提取、宿主联网和配置的正文服务。",
-        json_schema_extra={"label": "网页抓取顺序"},
+        description="抓取网页正文时的尝试顺序（local 本地抽取 → host_web 宿主服务 → reader 外部提取）。",
+        json_schema_extra={
+            "label": "网页抓取顺序",
+            "hint": "遇到反爬拦截或空白动态页时，会按这里排列的顺序依次尝试下一级。",
+        },
     )
     fetch_concurrency: int = Field(
         default=4,
         ge=1,
         le=16,
-        description="允许同时执行的正文抓取数。",
-        json_schema_extra={"label": "正文抓取并发"},
+        description="同时抓取网页正文的最大并发数量。",
+        json_schema_extra={
+            "label": "正文抓取并发",
+            "hint": "默认 4。一般无需改动，避免并发过高触发目标站点限流。",
+        },
     )
     scope: ScopeConfig = Field(default_factory=ScopeConfig, description="独立控制哪些群或人允许用搜索")
     show_advanced: bool = Field(
@@ -409,8 +459,11 @@ class Config(PluginConfigBase):
     reader_fallback: ReaderConfig = Field(default_factory=ReaderConfig)
     fetch_readers: list[ReaderConfig] = Field(
         default_factory=list,
-        description="正文服务列表，进入正文服务阶段后按填写顺序尝试。旧版单一正文服务仍可作为最后备用。",
-        json_schema_extra={"label": "正文服务列表"},
+        description="按顺序尝试的多个外部网页正文提取服务；下方单一正文提取设置仍作为最后备用。",
+        json_schema_extra={
+            "label": "正文服务列表",
+            "hint": "需要多个外部 Reader 互为备份时填写；只用一个直接填下方「网页正文提取」即可。",
+        },
     )
     passive_peek: PeekConfig = Field(default_factory=PeekConfig)
     sources: list[SearchSource] = Field(

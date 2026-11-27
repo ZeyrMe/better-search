@@ -186,3 +186,17 @@ async def test_channel_tries_backends_in_its_own_priority_order():
         "https://preferred.example/",
         "https://other.example/",
     ]
+
+
+async def test_explicit_channel_does_not_query_undeclared_engines():
+    p = module.Plugin()
+    p.set_plugin_config(
+        {
+            "plugin": {"config_version": "0.1.0"},
+            "channels": [{"name": "wiki", "backends": ["my_wiki"]}],
+            "backends": [{"name": "my_wiki", "kind": "brave", "endpoint": "https://wiki.example/"}],
+        }
+    )
+    p.request = AsyncMock(side_effect=ValueError("blocked"))
+    assert not (await p.search("test", category="wiki"))["available"]
+    p.request.assert_awaited_once()

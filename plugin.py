@@ -4,16 +4,13 @@ import asyncio
 import base64
 import contextlib
 import copy
-import ipaddress
 import json
 import re
-import socket
 import time
 from collections import OrderedDict
 from contextvars import ContextVar
 from itertools import zip_longest
 from urllib.parse import parse_qs, quote, urljoin, urlsplit, urlunsplit
-from urllib.request import getproxies_environment, proxy_bypass_environment
 
 import httpx
 from bs4 import BeautifulSoup
@@ -25,7 +22,17 @@ from .config_models import Config
 from .ecosystem import ChatIdentity, EcosystemMixin
 from .extraction import clean_text as clean_text
 from .extraction import extract_page
-from .network import origin, read_endpoint, retry_delay, verification_page
+from .network import (
+    UnsafeTarget,
+    origin,
+    pinned_request,
+    pinned_url,
+    public_client,
+    public_host,
+    read_endpoint,
+    retry_delay,
+    verification_page,
+)
 
 DEFAULT_ENDPOINTS = {
     "duckduckgo": "https://html.duckduckgo.com/html/?q={query}",
@@ -39,10 +46,6 @@ DEFAULT_ENDPOINTS = {
 }
 
 
-class UnsafeTarget(ValueError):
-    pass
-
-
 _host_call = ContextVar("better_search_host_call", default=False)
 
 
@@ -54,60 +57,6 @@ def envelope(data=None, error=""):
         "error": error,
         "content": error or json.dumps(data, ensure_ascii=False),
     }
-
-
-def public_host(host):
-    host = host.rstrip(".").lower()
-    if (
-        "%" in host
-        or host == "localhost"
-        or host.endswith((".localhost", ".local", ".internal", ".home", ".lan"))
-    ):
-        raise UnsafeTarget("禁止访问本地或内网地址")
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        if "." not in host:
-            raise UnsafeTarget("禁止访问本地名称") from None
-        return
-    if (
-        not address.is_global
-        or address.is_multicast
-        or (getattr(address, "ipv4_mapped", None) and not address.ipv4_mapped.is_global)
-    ):
-        raise UnsafeTarget("禁止访问非公网地址")
-
-
-def public_proxy(url):
-    """Select an environment proxy using the hostname before DNS pinning."""
-    parts = urlsplit(url)
-    proxies = getproxies_environment()
-    if proxy_bypass_environment(parts.netloc, proxies):
-        return None
-    proxy = proxies.get(parts.scheme) or proxies.get("all")
-    return f"http://{proxy}" if proxy and "://" not in proxy else proxy
-
-
-async def pinned_url(url):
-    parsed = urlsplit(url)
-    canonical_url(url)
-    host = parsed.hostname
-    records = await asyncio.to_thread(
-        socket.getaddrinfo,
-        host,
-        parsed.port or (443 if parsed.scheme == "https" else 80),
-        type=socket.SOCK_STREAM,
-    )
-    if not records:
-        raise ValueError("域名没有可用公网地址")
-    for record in records:
-        public_host(record[4][0])
-    address = records[0][4][0]
-    authority = f"[{address}]" if ":" in address else address
-    if parsed.port:
-        authority += f":{parsed.port}"
-    # Connect to the validated IP to prevent a second DNS lookup/rebinding, retaining TLS SNI and Host.
-    return urlunsplit((parsed.scheme, authority, parsed.path, parsed.query, "")), parsed.netloc, host
 
 
 def canonical_url(value, *, strip_tracking=True):
@@ -213,21 +162,6 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
             await self.client.aclose()
             self.client = None
 
-    def public_client(self, url):
-        config = self.config.network
-        proxy = (
-            public_proxy(url)
-            if config.proxy_mode == "env"
-            else config.proxy_url
-            if config.proxy_mode == "proxy_url"
-            else None
-        )
-        if proxy:
-            return httpx.AsyncClient(proxy=proxy, trust_env=config.proxy_mode == "env"), proxy
-        return httpx.AsyncClient(
-            transport=httpx.AsyncHTTPTransport(trust_env=config.proxy_mode == "env")
-        ), None
-
     async def request(self, url, *, headers=None, payload=None, trusted_target=False):
         if trusted_target:
             return await self.backend_request(url, headers=headers, payload=payload)
@@ -245,20 +179,11 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                     current_origin = origin(current)
                     if self.client is None and client_origin != current_origin:
                         await clients.aclose()
-                        public_client, proxy = self.public_client(current)
-                        client = await clients.enter_async_context(public_client)
+                        transport_client, proxy = public_client(self.config.network, current)
+                        client = await clients.enter_async_context(transport_client)
                         client_origin = current_origin
 
-                    # HTTP CONNECT uses the pinned IP but TLS must verify the original hostname.
-                    async def restore_tunnel_hostname(event, info):
-                        if event == "proxy.start_tls.started":
-                            info["server_hostname"] = hostname
-
-                    extensions = (
-                        {"trace": restore_tunnel_hostname}
-                        if proxy and urlsplit(proxy).scheme in ("http", "https", "")
-                        else {"sni_hostname": hostname}
-                    )
+                    pinned_headers, extensions = pinned_request(authority, hostname, proxy)
                     try:
                         async with client.stream(
                             "POST" if payload is not None else "GET",
@@ -267,8 +192,7 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                             headers={
                                 **(headers or {}),
                                 "User-Agent": self.config.user_agent or self.config.network.user_agent,
-                                "Host": authority,
-                                "Connection": "close",
+                                **pinned_headers,
                             },
                             extensions=extensions,
                             json=payload,
@@ -335,6 +259,7 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                 },
                 method="POST" if payload is not None else "GET",
                 payload=payload,
+                public_redirects=self.config.network if not headers and payload is None else None,
             )
         if verification_page(data):
             raise ValueError("blocked")
@@ -549,13 +474,7 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
             available = [source for source in available if source.kind != "host_web"]
         if selected:
             by_name = {source.name: source for source in available}
-            preferred = [by_name[name] for name in dict.fromkeys(selected) if name in by_name]
-            fallback = [
-                source
-                for source in available
-                if source.kind in ("duckduckgo", "bing") and source.name not in selected
-            ]
-            available = preferred + fallback
+            available = [by_name[name] for name in dict.fromkeys(selected) if name in by_name]
         for source in available:
             try:
                 if source.kind == "host_web":

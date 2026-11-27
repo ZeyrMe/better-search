@@ -42,7 +42,7 @@
 
 - **与宿主联网工具协同**：生效会话中默认接管 Planner 可见的 `web_search` / `web_fetch` 工具，避免重复工具竞争；默认后端链仍可显式添加 `kind = "host_web"`，复用宿主搜索和正文提取服务。宿主原生适配器只接受 query/count 或 URL，因此站点及时效筛选由本插件通过查询词定向，不能保证每个上游严格执行。
 - **作为宿主原生适配器**：只有在所有会话均可使用联网功能的实例上，才适合设置 `native_web_adapter_enabled = true`，并在宿主的 `web.services` 中使用 `adapter = "plugin:zeyr.better-search/zeyr.better-search.web"`，再从宿主功能分配选中该服务。原生入口只接收查询词、结果数量和 URL；宿主负责正文分段，该模式跳过 `host_web` 回退以避免递归。
-- **零配置免密钥兜底**：`backends` 留空时会使用内置的 DuckDuckGo / Bing HTML 降级搜索；若服务器网络访问境外免费搜索源不稳定，推荐填写一个稳定的 Tavily 或自建 SearXNG 后端。
+- **零配置免密钥兜底**：通用搜索可使用内置的 DuckDuckGo / Bing。频道显式填写 `backends` 后，只按该列表查找和切换后端；需要备用后端时，将它加入该频道的列表。
 
 <details>
 <summary>config.toml 配置示例</summary>

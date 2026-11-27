@@ -105,7 +105,7 @@ async def test_dns_private_address_is_rejected_before_connection(plugin, monkeyp
     import socket
 
     monkeypatch.setattr(
-        module.socket,
+        socket,
         "getaddrinfo",
         lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.1", 80))],
     )
@@ -122,7 +122,7 @@ async def test_public_dns_is_pinned_and_redirect_to_private_is_rejected(plugin, 
 
     calls = []
     monkeypatch.setattr(
-        module.socket,
+        socket,
         "getaddrinfo",
         lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))],
     )
@@ -163,7 +163,7 @@ async def test_every_redirect_resolves_and_validates_dns(plugin, monkeypatch):
             )
         ]
 
-    monkeypatch.setattr(module.socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
     plugin.client = httpx.AsyncClient(
         transport=httpx.MockTransport(
             lambda request: httpx.Response(302, headers={"location": "https://rebind.example/"})
@@ -175,6 +175,54 @@ async def test_every_redirect_resolves_and_validates_dns(plugin, monkeypatch):
         await plugin.on_unload()
     assert not result["success"]
     assert seen == ["public.example", "rebind.example"]
+
+
+@pytest.mark.asyncio
+async def test_endpoint_redirect_uses_public_transport_without_reusing_headers_or_cookies(monkeypatch):
+    import socket
+
+    import httpx
+    from test_better_search import network
+
+    requests = []
+
+    def destination(request):
+        requests.append(request)
+        return httpx.Response(200, content=b"feed", headers={"etag": "destination"})
+
+    def redirect(request):
+        return httpx.Response(301, headers={"location": "https://cdn.example/feed", "set-cookie": "a=b"})
+
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *args, **kwargs: [(socket.AF_INET, 1, 6, "", ("93.184.215.14", 443))]
+    )
+    monkeypatch.setattr(
+        network,
+        "public_client",
+        lambda *_: (httpx.AsyncClient(transport=httpx.MockTransport(destination)), None),
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(redirect)) as client:
+        _, body, metadata = await network.read_endpoint(
+            client,
+            "http://feed.example/feed",
+            budget=1,
+            max_bytes=100,
+            headers={"If-None-Match": "origin"},
+            public_redirects=network.NetworkConfig(),
+        )
+        assert body == b"feed" and "etag" not in metadata
+        with pytest.raises(network.NetworkFailure, match="redirect_denied"):
+            await network.read_endpoint(
+                client,
+                "http://feed.example/feed",
+                budget=1,
+                max_bytes=100,
+                headers={"X-Token": "example"},
+                public_redirects=network.NetworkConfig(),
+            )
+    assert len(requests) == 1
+    assert requests[0].url.host == "93.184.215.14" and requests[0].headers["host"] == "cdn.example"
+    assert "cookie" not in requests[0].headers and "if-none-match" not in requests[0].headers
 
 
 @pytest.mark.asyncio
@@ -212,7 +260,7 @@ async def test_api_credentials_do_not_follow_scheme_or_origin_changes(plugin, mo
 
     calls = []
     monkeypatch.setattr(
-        module.socket,
+        socket,
         "getaddrinfo",
         lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))],
     )

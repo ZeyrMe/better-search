@@ -382,7 +382,7 @@ class PeekConfig(PluginConfigBase):
 
 
 class PluginInfo(PluginConfigBase):
-    config_version: str = Field(default="0.1.0", description="配置版本，由 Runner 管理")
+    config_version: str = Field(default="0.2.0", description="配置版本，由 Runner 管理")
 
 
 class Config(PluginConfigBase):
@@ -553,6 +553,17 @@ class Config(PluginConfigBase):
     def normalize_legacy(cls, values):
         if isinstance(values, dict):
             values = dict(values)
+            legacy_agent = values.get("user_agent")
+            if isinstance(legacy_agent, str) and legacy_agent:
+                network = values.get("network", {})
+                default_agent = NetworkConfig.model_fields["user_agent"].default
+                if (
+                    legacy_agent != "zeyr-better-search/0.1"
+                    and isinstance(network, dict)
+                    and network.get("user_agent", default_agent) == default_agent
+                ):
+                    values["network"] = {**network, "user_agent": legacy_agent}
+                values["user_agent"] = ""
             if "scope_domains" in values and "domain_routes" not in values:
                 values["domain_routes"] = [
                     {"scope": scope, "domains": domains} for scope, domains in values["scope_domains"].items()

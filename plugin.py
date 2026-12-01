@@ -214,7 +214,7 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                             # IP-based origins must not share a pooled TLS connection across hostnames.
                             headers={
                                 **(headers or {}),
-                                "User-Agent": self.config.user_agent or self.config.network.user_agent,
+                                "User-Agent": self.config.network.user_agent,
                                 **pinned_headers,
                             },
                             extensions=extensions,
@@ -277,7 +277,7 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                 budget=self.config.timeout_seconds,
                 max_bytes=self.config.max_response_bytes,
                 headers={
-                    "User-Agent": self.config.user_agent or self.config.network.user_agent,
+                    "User-Agent": self.config.network.user_agent,
                     **(headers or {}),
                 },
                 method="POST" if payload is not None else "GET",

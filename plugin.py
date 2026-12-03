@@ -33,18 +33,15 @@ from .network import (
     retry_delay,
     verification_page,
 )
-
-DEFAULT_ENDPOINTS = {
-    "duckduckgo": "https://html.duckduckgo.com/html/?q={query}",
-    "bing": "https://www.bing.com/search?q={query}",
-    "tavily": "https://api.tavily.com/search",
-    "exa": "https://api.exa.ai/search",
-    "brave": "https://api.search.brave.com/res/v1/web/search?q={query}",
-    "bocha": "https://api.bocha.cn/v1/web-search",
-    "serper": "https://google.serper.dev/search",
-    "jina": "https://s.jina.ai/{query}",
-}
-
+from .providers import (
+    DEFAULT_ENDPOINTS,
+    auto_readers_from_backends,
+    build_reader_request,
+    build_search_request,
+    extract_json_items,
+    format_json_row,
+    parse_reader_json,
+)
 
 _host_call = ContextVar("better_search_host_call", default=False)
 
@@ -373,30 +370,9 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
             if isinstance(values, dict):
                 values = [values]
             return [self.rule_row(row, source, self.json_path) for row in (values or [])]
-        values = (
-            payload
-            if isinstance(payload, list)
-            else payload.get(
-                "results",
-                payload.get("organic", payload.get("web", {}).get("results", payload.get("data", []))),
-            )
-        )
-        if isinstance(values, dict):
-            values = values.get("webPages", {}).get("value", [])
+        values = extract_json_items(payload)
         return [
-            {
-                "title": str(row.get("title") or row.get("name") or ""),
-                "url": str(row.get("url") or row.get("link") or ""),
-                "snippet": str(
-                    row.get("snippet")
-                    or row.get("summary")
-                    or row.get("description")
-                    or row.get("content")
-                    or ""
-                ),
-                "source": source.name,
-                "published_at": str(row.get("publishedDate") or row.get("published_at") or ""),
-            }
+            format_json_row(row, source.name)
             for row in values
             if isinstance(row, dict) and (row.get("url") or row.get("link"))
         ]
@@ -564,75 +540,15 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                         }
                     ]
                     break
-                params = {}
-                if source.kind == "bing":
-                    params = {key: value for key, value in {"setlang": lang, "cc": region}.items() if value}
-                elif source.kind == "duckduckgo" and region and lang:
-                    params["kl"] = region.lower() + "-" + lang.lower().split("-")[0]
-                elif source.kind == "brave":
-                    params = {
-                        key: value
-                        for key, value in {
-                            "search_lang": lang,
-                            "country": region,
-                            "freshness": {"day": "pd", "week": "pw", "month": "pm"}.get(time_range, ""),
-                        }.items()
-                        if value
-                    }
-                elif source.kind == "searxng":
-                    if urlsplit(url).path in ("", "/"):
-                        url = url.rstrip("/") + "/search"
-                    params = {
-                        key: value
-                        for key, value in {
-                            "language": lang,
-                            "time_range": {"day": "day", "week": "week", "month": "month"}.get(
-                                time_range, ""
-                            ),
-                            "format": "json",
-                            "q": query,
-                            "categories": ",".join(source.categories),
-                            "engines": ",".join(source.engines),
-                        }.items()
-                        if value
-                    }
-                if params:
-                    url = str(httpx.URL(url).copy_merge_params(params))
-                headers, payload = {row.name: row.value for row in source.headers}, None
-                if source.api_key and source.kind == "brave":
-                    headers["X-Subscription-Token"] = source.api_key
-                elif source.api_key and source.kind == "exa":
-                    headers["x-api-key"] = source.api_key
-                elif source.api_key and source.kind in ("tavily", "bocha", "jina"):
-                    headers["Authorization"] = f"Bearer {source.api_key}"
-                elif source.api_key and source.kind == "serper":
-                    headers["X-API-KEY"] = source.api_key
-                if source.kind == "jina":
-                    headers["Accept"] = "application/json"
-                if source.kind == "bocha":
-                    payload = {
-                        "query": query,
-                        "count": self.config.max_results,
-                        "summary": True,
-                        "freshness": {"day": "oneDay", "week": "oneWeek", "month": "oneMonth"}.get(
-                            time_range, "noLimit"
-                        ),
-                    }
-                if source.kind == "serper":
-                    payload = {"q": query, "num": self.config.max_results}
-                    if lang:
-                        payload["hl"] = lang
-                    if region:
-                        payload["gl"] = region
-                if source.kind == "exa":
-                    payload = {"query": query, "numResults": self.config.max_results}
-                if source.kind == "tavily":
-                    payload = {
-                        "query": query,
-                        "max_results": self.config.max_results,
-                    }
-                    if time_range:
-                        payload["time_range"] = time_range
+                url, headers, payload = build_search_request(
+                    source,
+                    url,
+                    query,
+                    max_results=self.config.max_results,
+                    lang=lang,
+                    region=region,
+                    time_range=time_range,
+                )
                 body, _, _ = await self.request(url, headers=headers, payload=payload, trusted_target=True)
                 if verification_page(body):
                     raise ValueError("blocked")
@@ -928,8 +844,11 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
             readers = [
                 reader
                 for reader in [*self.config.fetch_readers, self.config.reader_fallback]
-                if reader.enabled and reader.url_prefix
+                if reader.enabled
+                and (reader.url_prefix or getattr(reader, "kind", "jina_prefix") != "jina_prefix")
             ]
+            if self.config.reader_fallback.auto_reuse_keys:
+                readers.extend(auto_readers_from_backends([*self.config.backends, *self.config.sources]))
             chain = []
             for source in dict.fromkeys(self.config.fetch_chain):
                 if exclude_host and source == "host_web":
@@ -957,19 +876,34 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                         )
                     else:
                         if source == "reader":
-                            headers = {"Authorization": f"Bearer {reader.api_key}"} if reader.api_key else {}
+                            reader_url, reader_headers, reader_payload = build_reader_request(reader, url)
                             body, charset, content_type = await self.request(
-                                self.reader_url(url, reader), headers=headers, trusted_target=True
+                                reader_url,
+                                headers=reader_headers,
+                                payload=reader_payload,
+                                trusted_target=True,
                             )
+                            parsed_reader = parse_reader_json(getattr(reader, "kind", "jina_prefix"), body)
+                            if parsed_reader is not None:
+                                title, text = parsed_reader
+                                published = ""
+                            else:
+                                title, text, published = await asyncio.to_thread(
+                                    extract_page,
+                                    body,
+                                    charset,
+                                    content_type,
+                                    0,
+                                )
                         else:
                             body, charset, content_type = await self.request(url)
-                        title, text, published = await asyncio.to_thread(
-                            extract_page,
-                            body,
-                            charset,
-                            content_type,
-                            self.config.reader_fallback.min_chars if source == "local" else 0,
-                        )
+                            title, text, published = await asyncio.to_thread(
+                                extract_page,
+                                body,
+                                charset,
+                                content_type,
+                                self.config.reader_fallback.min_chars,
+                            )
                     if not text.strip():
                         raise ValueError("empty_content")
                     value = {

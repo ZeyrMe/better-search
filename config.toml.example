@@ -49,9 +49,12 @@ lang = ""
 region = ""
 
 [reader_fallback]
-api_key = ""
+auto_reuse_keys = true
 enabled = false
+kind = "jina_prefix"
 url_prefix = ""
+endpoint = ""
+api_key = ""
 min_chars = 100
 
 [passive_peek]

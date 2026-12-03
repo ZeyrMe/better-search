@@ -294,3 +294,142 @@ def test_legacy_domain_and_header_config_survives_sdk_normalization():
     assert stored["sources"][0]["headers"] == [{"name": "X-Test", "value": "opaque"}]
     plugin.set_plugin_config(stored)
     assert plugin.config.scope_domains["wiki"] == ["wiki.example"]
+
+
+def test_search_source_auto_names_and_depends_on_metadata():
+    from test_better_search.config_models import Config, SearchSource
+
+    cfg = Config(
+        backends=[
+            SearchSource(kind="tavily", api_key="k1"),
+            SearchSource(kind="tavily", api_key="k2"),
+            SearchSource(kind="firecrawl", api_key="k3"),
+        ]
+    )
+    assert [row.name for row in cfg.backends] == ["tavily", "tavily_2", "firecrawl"]
+    assert SearchSource.model_fields["categories"].json_schema_extra["depends_on"] == "kind"
+    assert SearchSource.model_fields["results_query"].json_schema_extra["depends_on"] == "kind"
+    assert SearchSource.model_fields["api_key"].json_schema_extra["depends_on"] == "kind"
+
+
+@pytest.mark.parametrize(
+    ("kind", "response_json", "expected_title", "expected_snippet"),
+    [
+        (
+            "firecrawl",
+            '{"success":true,"data":{"web":[{"title":"FC","url":"https://fc.example/1","description":"desc"}]}}',
+            "FC",
+            "desc",
+        ),
+        (
+            "zhipu",
+            '{"search_result":[{"title":"ZP","link":"https://zp.example/1","content":"zhipu body"}]}',
+            "ZP",
+            "zhipu body",
+        ),
+        (
+            "metaso",
+            '{"webpages":[{"title":"MS","link":"https://ms.example/1","snippet":"metaso body"}]}',
+            "MS",
+            "metaso body",
+        ),
+        (
+            "perplexity",
+            '{"results":[{"title":"PPX","url":"https://ppx.example/1","text":"ppx body","date":"2026-12-01"}]}',
+            "PPX",
+            "ppx body",
+        ),
+        (
+            "serpapi",
+            '{"organic_results":[{"title":"SA","link":"https://sa.example/1","snippet":"serp body"}]}',
+            "SA",
+            "serp body",
+        ),
+        (
+            "you",
+            '{"results":{"web":[{"title":"YOU","url":"https://you.example/1","snippets":["you snippet"]}]}}',
+            "YOU",
+            "you snippet",
+        ),
+        (
+            "kagi",
+            '{"data":[{"title":"KG","url":"https://kg.example/1","snippet":"kagi body"}]}',
+            "KG",
+            "kagi body",
+        ),
+        (
+            "linkup",
+            '{"results":[{"name":"LU","url":"https://lu.example/1","content":"linkup body"}]}',
+            "LU",
+            "linkup body",
+        ),
+        (
+            "anysearch",
+            '{"code":0,"data":{"results":[{"title":"AS","url":"https://as.example/1","snippet":"any body"}]}}',
+            "AS",
+            "any body",
+        ),
+        (
+            "ollama",
+            '{"results":[{"title":"OL","url":"https://ol.example/1","content":"ollama body"}]}',
+            "OL",
+            "ollama body",
+        ),
+        (
+            "deepseek",
+            '{"results":[{"title":"DS","url":"https://ds.example/1","snippet":"ds body"}]}',
+            "DS",
+            "ds body",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_new_search_providers_request_and_parse(
+    plugin, monkeypatch, kind, response_json, expected_title, expected_snippet
+):
+    from test_better_search.config_models import SearchSource
+
+    plugin.config.backends = [SearchSource(kind=kind, api_key="test-key")]
+    captured = []
+
+    async def fake_request(url, *, headers=None, payload=None, trusted_target=False):
+        captured.append((url, headers, payload, trusted_target))
+        return response_json.encode(), "utf-8", "application/json"
+
+    monkeypatch.setattr(plugin, "request", fake_request)
+    res = await plugin.search("hello world", exclude_host=True)
+    assert res["available"] is True
+    assert res["results"][0]["title"] == expected_title
+    assert res["results"][0]["snippet"] == expected_snippet
+    assert captured[0][3] is True
+
+
+@pytest.mark.asyncio
+async def test_fetch_auto_reuses_search_backend_key_for_reader_fallback(plugin, monkeypatch):
+    from test_better_search.config_models import SearchSource
+
+    plugin.config.backends = [SearchSource(kind="firecrawl", api_key="fc-secret")]
+    plugin.config.fetch_chain = ["local", "reader"]
+
+    async def fake_pinned_url(url):
+        return url
+
+    async def fake_request(url, *, headers=None, payload=None, trusted_target=False):
+        if "api.firecrawl.dev" in url:
+            assert headers.get("Authorization") == "Bearer fc-secret"
+            assert payload == {"url": "https://blocked.example/post", "formats": ["markdown"]}
+            return (
+                b'{"success":true,"data":{"markdown":"Recovered article body","metadata":{"title":"Recovered"}}}',
+                "utf-8",
+                "application/json",
+            )
+        return b"<html><body></body></html>", "utf-8", "text/html"
+
+    monkeypatch.setattr(module, "pinned_url", fake_pinned_url)
+    monkeypatch.setattr(plugin, "request", fake_request)
+
+    page = await plugin.fetch("https://blocked.example/post")
+    assert page["success"] is True
+    assert page["title"] == "Recovered"
+    assert page["text"] == "Recovered article body"
+    assert page["source"] == "reader"

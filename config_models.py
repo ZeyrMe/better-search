@@ -5,6 +5,7 @@ from pydantic import AliasChoices, field_validator, model_validator
 
 from .ecosystem import ScopeConfig
 from .network import NetworkConfig
+from .providers import API_KEY_KINDS
 
 
 class Header(PluginConfigBase):
@@ -35,45 +36,68 @@ class DomainRoute(PluginConfigBase):
 
 
 class SearchSource(PluginConfigBase):
-    name: str = Field(
-        default="",
-        description="后端代号，方便能力频道按名字引用。",
-        json_schema_extra={
-            "label": "后端代号",
-            "placeholder": "取个简短英文字母代号（模型看不到），如 main_tavily",
-        },
+    enabled: bool = Field(
+        default=True,
+        description="是否启用这个搜索后端。",
+        json_schema_extra={"label": "启用"},
     )
     kind: Literal[
+        "tavily",
+        "exa",
+        "firecrawl",
+        "bocha",
+        "zhipu",
+        "metaso",
+        "perplexity",
+        "serper",
+        "serpapi",
+        "brave",
+        "kagi",
+        "you",
+        "linkup",
+        "jina",
+        "anysearch",
+        "ollama",
+        "deepseek",
+        "parallel",
+        "querit",
+        "searxng",
+        "host_web",
         "duckduckgo",
         "bing",
         "json",
-        "searxng",
-        "brave",
-        "exa",
-        "tavily",
-        "host_web",
-        "bocha",
-        "serper",
-        "jina",
         "json_engine",
         "xpath",
         "url_template",
     ] = Field(
-        default="json",
+        default="tavily",
         description="接入协议类型。",
         json_schema_extra={
             "label": "接口类型",
             "enum_labels": {
-                "tavily": "tavily（填 api_key 即可，中文事实检索稳）",
-                "exa": "exa（填 api_key，语义搜索友好）",
-                "brave": "brave（填 api_key，全球网页检索）",
-                "bocha": "bocha（博查国内搜索，需 api_key）",
-                "serper": "serper（Google 搜索接口，需 api_key）",
-                "jina": "jina（Jina 搜索，需 api_key）",
-                "searxng": "searxng（填自建 SearXNG 实例地址）",
+                "tavily": "Tavily（中文事实检索稳，兼职正文提取）",
+                "exa": "Exa（语义检索友好，兼职正文提取）",
+                "firecrawl": "Firecrawl（搜+抓一体，强项 JS 渲染转正文）",
+                "bocha": "博查 Bocha（国内中文检索）",
+                "zhipu": "智谱 / Z.ai（Web Search API）",
+                "metaso": "秘塔 Metaso（中文搜索 API）",
+                "perplexity": "Perplexity（Search API）",
+                "serper": "Serper（Google 搜索接口）",
+                "serpapi": "SerpApi（Google/多引擎 SERP）",
+                "brave": "Brave Search（全球网页检索）",
+                "kagi": "Kagi（高质量无广告搜索）",
+                "you": "You.com（AI 网页与新闻检索）",
+                "linkup": "Linkup（AI Grounding 检索）",
+                "jina": "Jina（s.jina.ai 搜索 + r.jina.ai 正文）",
+                "anysearch": "AnySearch（搜索 + 提取一体）",
+                "ollama": "Ollama（Web Search API）",
+                "deepseek": "DeepSeek（tools/search + fetch）",
+                "parallel": "Parallel（AI Search API）",
+                "querit": "Querit（多语种与代码检索）",
+                "searxng": "SearXNG（自建元搜索引擎实例）",
                 "host_web": "host_web（直接复用宿主内置联网搜索）",
-                "duckduckgo": "duckduckgo（免密钥 HTML 抓取）",
-                "bing": "bing（免密钥 HTML 抓取）",
+                "duckduckgo": "DuckDuckGo（免密钥 HTML 抓取）",
+                "bing": "Bing（免密钥 HTML 抓取）",
                 "json": "json（自定义 JSON 接口模板）",
                 "json_engine": "json_engine（通用 JSON 规则提取）",
                 "xpath": "xpath（通用网页 XPath 提取）",
@@ -81,12 +105,41 @@ class SearchSource(PluginConfigBase):
             },
         },
     )
+    name: str = Field(
+        default="",
+        description="后端代号，留空自动按接口类型命名；仅频道引用时需自定义。",
+        json_schema_extra={
+            "label": "后端代号（选填）",
+            "placeholder": "留空自动按接口类型命名（如 tavily）",
+        },
+    )
+    api_key: str = Field(
+        default="",
+        description="API 密钥（仅存在本地 config.toml）。",
+        json_schema_extra={
+            "label": "API 密钥",
+            "input_type": "password",
+            "placeholder": "填入对应平台 API Key（仅存本地）",
+            "depends_on": "kind",
+            "depends_value": list(API_KEY_KINDS),
+        },
+    )
+    endpoint: str = Field(
+        default="",
+        description="接口地址或自定义代理/镜像地址；主流接口留空即用官方地址，searxng/json 必填实际地址。",
+        json_schema_extra={
+            "label": "接口地址（选填）",
+            "placeholder": "主流接口留空即用官方地址；自建 SearXNG 或中转站填实际 URL",
+        },
+    )
     search_url: str = Field(
         default="",
         description="支持 %s 或 {query} 占位的搜索页或接口地址模板，不填则使用下方接口地址或官方默认地址。",
         json_schema_extra={
             "label": "搜索地址模板",
-            "placeholder": "如 https://zh.moegirl.org.cn/index.php?search=%s；常规类型留空即可",
+            "placeholder": "如 https://zh.moegirl.org.cn/index.php?search=%s",
+            "depends_on": "kind",
+            "depends_value": ["json", "json_engine", "xpath", "url_template"],
         },
     )
     results_query: str = Field(
@@ -95,7 +148,9 @@ class SearchSource(PluginConfigBase):
         description="仅 json_engine 或 xpath 类型需要：填写定位结果列表的 JSON 路径或 XPath。",
         json_schema_extra={
             "label": "结果列表路径",
-            "placeholder": "仅规则提取填写，如 $.items 或 //div[@class='result']；其他留空",
+            "placeholder": "如 $.items 或 //div[@class='result']",
+            "depends_on": "kind",
+            "depends_value": ["json_engine", "xpath"],
         },
     )
     url_query: str = Field(
@@ -105,6 +160,8 @@ class SearchSource(PluginConfigBase):
         json_schema_extra={
             "label": "结果链接路径",
             "placeholder": "默认 url；XPath 可写 .//a/@href",
+            "depends_on": "kind",
+            "depends_value": ["json_engine", "xpath"],
         },
     )
     title_query: str = Field(
@@ -114,6 +171,8 @@ class SearchSource(PluginConfigBase):
         json_schema_extra={
             "label": "结果标题路径",
             "placeholder": "默认 title；XPath 可写 .//h3",
+            "depends_on": "kind",
+            "depends_value": ["json_engine", "xpath"],
         },
     )
     content_query: str = Field(
@@ -123,6 +182,8 @@ class SearchSource(PluginConfigBase):
         json_schema_extra={
             "label": "结果摘要路径",
             "placeholder": "默认 content；XPath 可写 .//p",
+            "depends_on": "kind",
+            "depends_value": ["json_engine", "xpath"],
         },
     )
     categories: list[str] = Field(
@@ -130,7 +191,9 @@ class SearchSource(PluginConfigBase):
         description="仅 searxng 类型需要：限定搜索分类名称（如 general、it、science）。",
         json_schema_extra={
             "label": "SearXNG 分类",
-            "placeholder": "仅 searxng 填写，例如 general、it；其他类型留空",
+            "placeholder": "例如 general、it",
+            "depends_on": "kind",
+            "depends_value": "searxng",
         },
     )
     engines: list[str] = Field(
@@ -138,30 +201,19 @@ class SearchSource(PluginConfigBase):
         description="仅 searxng 类型需要：显式指定要调用的引擎名（如 wikipedia、github）。",
         json_schema_extra={
             "label": "SearXNG 引擎",
-            "placeholder": "仅 searxng 填写，例如 wikipedia、github；留空用实例默认",
-        },
-    )
-    endpoint: str = Field(
-        default="",
-        description="接口地址或自定义代理/镜像地址；主流接口留空即用官方地址，searxng/json 必填实际地址。",
-        json_schema_extra={
-            "label": "接口地址",
-            "placeholder": "tavily/exa/brave/bocha/serper/jina/host_web 可留空；其他填实际 URL",
-        },
-    )
-    api_key: str = Field(
-        default="",
-        description="API 密钥（仅存在本地 config.toml）。",
-        json_schema_extra={
-            "label": "API 密钥",
-            "input_type": "password",
-            "placeholder": "需要密钥的类型填这里；免密钥/host_web 留空",
+            "placeholder": "例如 wikipedia、github；留空用实例默认",
+            "depends_on": "kind",
+            "depends_value": "searxng",
         },
     )
     headers: list[Header] = Field(
         default_factory=list,
         description="需要额外携带的请求头。",
-        json_schema_extra={"label": "附加请求头"},
+        json_schema_extra={
+            "label": "附加请求头",
+            "depends_on": "kind",
+            "depends_value": ["json", "json_engine", "xpath", "searxng"],
+        },
     )
 
     @field_validator("headers", mode="before")
@@ -182,11 +234,6 @@ class SearchSource(PluginConfigBase):
         default_factory=list,
         description="限定适用的范围，留空表示全部可用。",
         json_schema_extra={"label": "适用范围", "hidden": True},
-    )
-    enabled: bool = Field(
-        default=True,
-        description="是否启用这个搜索后端。",
-        json_schema_extra={"label": "启用"},
     )
 
 
@@ -254,25 +301,41 @@ class Channel(PluginConfigBase):
 
 
 class ReaderConfig(PluginConfigBase):
-    """普通抓取失败或遇到需要浏览器渲染的空白网页时，可交给外部 Reader 服务提取正文。"""
+    """普通抓取失败或遇到需要浏览器渲染的空白网页时，可交给外部 Reader 服务或复用搜索源密钥提取正文。"""
 
     __ui_label__ = "网页正文提取"
-    api_key: str = Field(
-        default="",
-        description="仅发送给你自己配置的外部正文提取服务（例如 Jina Reader）。",
+    auto_reuse_keys: bool = Field(
+        default=True,
+        description="开启后自动复用已启用的 Firecrawl / Tavily / Exa / Jina / AnySearch / DeepSeek 后端密钥来提取网页正文。",
         json_schema_extra={
-            "label": "正文服务密钥",
-            "input_type": "password",
-            "placeholder": "若使用带密钥的 Reader 服务填这里；不需要则留空",
+            "label": "自动复用搜索源密钥",
+            "order": 1,
+            "hint": "建议开启：已在上方配置过这些搜索源的 API Key 时，遇到反爬或空白动态页会自动用来提取正文，无需重复填写。",
         },
     )
     enabled: bool = Field(
         default=False,
-        description="普通抓取正文少于阈值字数时，改用 Reader 服务重抓。",
+        description="启用下方独立指定的外部 Reader 服务。",
         json_schema_extra={
-            "label": "启用正文提取",
-            "order": 1,
-            "hint": "默认关闭；经常抓取到空白动态页面时可开启。",
+            "label": "启用独立 Reader 服务",
+            "order": 2,
+            "hint": "如果已开启「自动复用搜索源密钥」，通常无需再单独配置这里。",
+        },
+    )
+    kind: Literal["jina_prefix", "firecrawl", "tavily", "exa", "anysearch", "deepseek"] = Field(
+        default="jina_prefix",
+        description="Reader 正文提取协议类型。",
+        json_schema_extra={
+            "label": "Reader 协议类型",
+            "order": 3,
+            "enum_labels": {
+                "jina_prefix": "URL 前缀拼接（如 Jina https://r.jina.ai/）",
+                "firecrawl": "Firecrawl（/v2/scrape 转 Markdown）",
+                "tavily": "Tavily（/extract 正文提取）",
+                "exa": "Exa（/contents 正文提取）",
+                "anysearch": "AnySearch（/v1/extract 正文提取）",
+                "deepseek": "DeepSeek（/v1/tools/fetch 正文提取）",
+            },
         },
     )
     url_prefix: str = Field(
@@ -280,9 +343,32 @@ class ReaderConfig(PluginConfigBase):
         description="Reader 服务 URL 前缀，允许管理员明确配置私有实例。",
         json_schema_extra={
             "label": "Reader 前缀",
-            "order": 2,
+            "order": 4,
             "placeholder": "填写 Reader 服务地址前缀，如 https://r.jina.ai/",
             "hint": "填写 Reader 服务前缀，如 https://r.jina.ai/；只把网页 URL 交给该服务。",
+            "depends_on": "kind",
+            "depends_value": "jina_prefix",
+        },
+    )
+    endpoint: str = Field(
+        default="",
+        description="自定义接口地址（留空使用对应协议官方地址）。",
+        json_schema_extra={
+            "label": "自定义接口地址",
+            "order": 4,
+            "placeholder": "留空使用官方地址",
+            "depends_on": "kind",
+            "depends_value": ["firecrawl", "tavily", "exa", "anysearch", "deepseek"],
+        },
+    )
+    api_key: str = Field(
+        default="",
+        description="仅发送给你自己配置的外部正文提取服务。",
+        json_schema_extra={
+            "label": "正文服务密钥",
+            "order": 5,
+            "input_type": "password",
+            "placeholder": "需要密钥的 Reader 服务填这里；不需要则留空",
         },
     )
     min_chars: int = Field(
@@ -292,7 +378,7 @@ class ReaderConfig(PluginConfigBase):
         description="普通抓取拿回来的正文少于多少字时触发降级重抓。",
         json_schema_extra={
             "label": "触发降级字数",
-            "order": 3,
+            "order": 6,
             "hint": "单位：字数（默认 100）。正常新闻或词条通常远超 100 字，只有前端空壳页面才会低于该阈值。",
         },
     )
@@ -582,6 +668,16 @@ class Config(PluginConfigBase):
         names = [row.name for row in self.channels]
         if not names or any(not name for name in names) or len(names) != len(set(names)):
             raise ValueError("频道名不能为空或重复，至少保留一个频道")
+        used: set[str] = {row.name.strip() for row in self.backends if row.name.strip()}
+        for row in self.backends:
+            if not row.name.strip():
+                candidate = row.kind
+                idx = 2
+                while candidate in used:
+                    candidate = f"{row.kind}_{idx}"
+                    idx += 1
+                row.name = candidate
+                used.add(candidate)
         backend_names = [row.name for row in self.backends]
         if len(backend_names) != len(set(backend_names)):
             raise ValueError("后端名不能重复")

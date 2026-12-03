@@ -147,8 +147,8 @@ def build_search_request(
                 "time_range": {"day": "day", "week": "week", "month": "month"}.get(time_range, ""),
                 "format": "json",
                 "q": query,
-                "categories": ",".join(source.categories),
-                "engines": ",".join(source.engines),
+                "categories": ",".join(getattr(source, "categories", ())),
+                "engines": ",".join(getattr(source, "engines", ())),
             }.items()
             if v
         }
@@ -168,7 +168,7 @@ def build_search_request(
     if params:
         url = str(httpx.URL(url).copy_merge_params(params))
 
-    headers: dict[str, str] = {row.name: row.value for row in source.headers}
+    headers: dict[str, str] = {row.name: row.value for row in getattr(source, "headers", ())}
     if source.api_key:
         if kind in _AUTH_HEADER:
             h_name, h_tpl = _AUTH_HEADER[kind]
@@ -311,13 +311,22 @@ def auto_readers_from_backends(backends: list[Any]) -> list[ReaderSpec]:
     """Build fallback reader specs from enabled search backends that also support content extraction."""
     specs: list[ReaderSpec] = []
     for backend in backends:
-        if not getattr(backend, "enabled", True):
+        enabled = (
+            backend.get("enabled", True) if isinstance(backend, dict) else getattr(backend, "enabled", True)
+        )
+        if not enabled:
             continue
-        kind = getattr(backend, "kind", "")
-        api_key = str(getattr(backend, "api_key", "") or "").strip()
+        kind = str(
+            backend.get("kind", "") if isinstance(backend, dict) else getattr(backend, "kind", "") or ""
+        )
+        raw_key = backend.get("api_key", "") if isinstance(backend, dict) else getattr(backend, "api_key", "")
+        api_key = str(raw_key or "").strip()
         if kind not in READER_CAPABLE_KINDS or not api_key:
             continue
-        endpoint = str(getattr(backend, "endpoint", "") or "").strip()
+        raw_endpoint = (
+            backend.get("endpoint", "") if isinstance(backend, dict) else getattr(backend, "endpoint", "")
+        )
+        endpoint = str(raw_endpoint or "").strip()
         if kind == "jina":
             specs.append(ReaderSpec(kind="jina_prefix", url_prefix="https://r.jina.ai/", api_key=api_key))
         else:

@@ -6,6 +6,7 @@ fetch_concurrency = 4
 show_advanced = false
 enabled = true
 backends = []
+custom_sources = []
 fetch_readers = []
 sources = []
 preferred_domains = []

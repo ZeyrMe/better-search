@@ -387,9 +387,9 @@ def test_search_source_auto_names_and_depends_on_metadata():
 async def test_new_search_providers_request_and_parse(
     plugin, monkeypatch, kind, response_json, expected_title, expected_snippet
 ):
-    from test_better_search.config_models import SearchSource
+    from test_better_search.config_models import SimpleBackend
 
-    plugin.config.backends = [SearchSource(kind=kind, api_key="test-key")]
+    plugin.config.backends = [SimpleBackend(kind=kind, api_key="test-key")]
     captured = []
 
     async def fake_request(url, *, headers=None, payload=None, trusted_target=False):
@@ -406,9 +406,9 @@ async def test_new_search_providers_request_and_parse(
 
 @pytest.mark.asyncio
 async def test_fetch_auto_reuses_search_backend_key_for_reader_fallback(plugin, monkeypatch):
-    from test_better_search.config_models import SearchSource
+    from test_better_search.config_models import SimpleBackend
 
-    plugin.config.backends = [SearchSource(kind="firecrawl", api_key="fc-secret")]
+    plugin.config.backends = [SimpleBackend(kind="firecrawl", api_key="fc-secret")]
     plugin.config.fetch_chain = ["local", "reader"]
 
     async def fake_pinned_url(url):
@@ -433,3 +433,43 @@ async def test_fetch_auto_reuses_search_backend_key_for_reader_fallback(plugin, 
     assert page["title"] == "Recovered"
     assert page["text"] == "Recovered article body"
     assert page["source"] == "reader"
+
+
+def test_simple_backend_hides_advanced_fields_and_routes_custom_sources():
+    from test_better_search.config_models import Config, SearchSource, SimpleBackend
+
+    visible = [
+        name
+        for name, info in SimpleBackend.model_fields.items()
+        if not (info.json_schema_extra or {}).get("hidden")
+    ]
+    assert visible == ["enabled", "kind", "api_key", "endpoint", "name"]
+
+    cfg = Config(
+        backends=[
+            SimpleBackend(kind="bocha", api_key="b-key"),
+            SearchSource(kind="json_engine", endpoint="https://x.test", results_query="$.items"),
+        ]
+    )
+    assert [row.name for row in cfg.backends] == ["bocha"]
+    assert [row.name for row in cfg.custom_sources] == ["json_engine"]
+
+
+@pytest.mark.asyncio
+async def test_passive_peek_ignores_urls_inside_reply_quote(plugin, monkeypatch):
+    fetched = []
+
+    async def fake_fetch(url, *args, **kwargs):
+        fetched.append(url)
+        return {"success": True, "text": "body"}
+
+    monkeypatch.setattr(plugin, "fetch", fake_fetch)
+    plugin.config.passive_peek.enabled = True
+    await plugin.peek(
+        {
+            "session_id": "s",
+            "processed_plain_text": "[回复了张三的消息: [图片] https://quoted.example/old] 哈哈哈确实",
+        },
+        "s",
+    )
+    assert fetched == []

@@ -44,6 +44,30 @@ from .providers import (
 )
 
 _host_call = ContextVar("better_search_host_call", default=False)
+_REPLY_QUOTE_START_RE = re.compile(r"\[回复了[^\]\n]*?的消息:\s*")
+
+
+def strip_reply_quotes(text: str) -> str:
+    """Remove MaiBot's `[回复了xxx的消息: ...]` quoted blocks so replied-to URLs are not re-parsed."""
+    value = str(text or "")
+    out: list[str] = []
+    pos = 0
+    while pos < len(value):
+        match = _REPLY_QUOTE_START_RE.search(value, pos)
+        if not match:
+            out.append(value[pos:])
+            break
+        out.append(value[pos : match.start()])
+        depth = 1
+        idx = match.end()
+        while idx < len(value) and depth > 0:
+            if value[idx] == "[":
+                depth += 1
+            elif value[idx] == "]":
+                depth -= 1
+            idx += 1
+        pos = idx
+    return "".join(out).strip()
 
 
 def envelope(data=None, error=""):
@@ -304,7 +328,7 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
             self.cache.popitem(last=False)
 
     def sources(self, query="", scope="web"):
-        configured = self.config.backends or self.config.sources
+        configured = [*self.config.backends, *self.config.custom_sources] or self.config.sources
         fallback = {source.name: source for source in self.config.default_sources}
         configured_names = {source.name for source in configured}
         values = [
@@ -318,7 +342,7 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                 source.enabled
                 and (
                     source.endpoint
-                    or source.search_url
+                    or getattr(source, "search_url", "")
                     or source.kind in DEFAULT_ENDPOINTS
                     or source.kind == "host_web"
                 )
@@ -512,7 +536,9 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                         break
                     errors.append(f"{source.name}: empty_results")
                     continue
-                template = source.search_url or source.endpoint or DEFAULT_ENDPOINTS[source.kind]
+                template = (
+                    getattr(source, "search_url", "") or source.endpoint or DEFAULT_ENDPOINTS[source.kind]
+                )
                 url = template.replace("%s", quote(query, safe="")).format(
                     query=quote(query, safe=""),
                     scope=quote(scope, safe=""),
@@ -723,7 +749,7 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
         self.peek_at[stream] = time.monotonic()
         try:
             async with asyncio.timeout(self.config.passive_peek.timeout_seconds):
-                text = str(message.get("processed_plain_text") or "")
+                text = strip_reply_quotes(str(message.get("processed_plain_text") or ""))
                 url = re.search(r"https?://[^\s<>]+", text)
                 if url:
                     data = await self.fetch(url[0])
@@ -848,7 +874,11 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                 and (reader.url_prefix or getattr(reader, "kind", "jina_prefix") != "jina_prefix")
             ]
             if self.config.reader_fallback.auto_reuse_keys:
-                readers.extend(auto_readers_from_backends([*self.config.backends, *self.config.sources]))
+                readers.extend(
+                    auto_readers_from_backends(
+                        [*self.config.backends, *self.config.custom_sources, *self.config.sources]
+                    )
+                )
             chain = []
             for source in dict.fromkeys(self.config.fetch_chain):
                 if exclude_host and source == "host_web":

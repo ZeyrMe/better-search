@@ -35,6 +35,109 @@ class DomainRoute(PluginConfigBase):
     )
 
 
+_CUSTOM_ONLY_KINDS = frozenset({"json", "json_engine", "xpath", "url_template"})
+_CUSTOM_ONLY_FIELDS = ("search_url", "results_query", "categories", "engines", "headers")
+
+
+class SimpleBackend(PluginConfigBase):
+    enabled: bool = Field(
+        default=True,
+        description="是否启用这个搜索后端。",
+        json_schema_extra={"label": "启用"},
+    )
+    kind: Literal[
+        "tavily",
+        "exa",
+        "firecrawl",
+        "bocha",
+        "zhipu",
+        "metaso",
+        "perplexity",
+        "serper",
+        "serpapi",
+        "brave",
+        "kagi",
+        "you",
+        "linkup",
+        "jina",
+        "anysearch",
+        "ollama",
+        "deepseek",
+        "parallel",
+        "querit",
+        "searxng",
+        "host_web",
+        "duckduckgo",
+        "bing",
+    ] = Field(
+        default="tavily",
+        description="接入协议类型。",
+        json_schema_extra={
+            "label": "接口类型",
+            "enum_labels": {
+                "tavily": "Tavily（中文事实检索稳，兼职正文提取）",
+                "exa": "Exa（语义检索友好，兼职正文提取）",
+                "firecrawl": "Firecrawl（搜+抓一体，强项 JS 渲染转正文）",
+                "bocha": "博查 Bocha（国内中文检索）",
+                "zhipu": "智谱 / Z.ai（Web Search API）",
+                "metaso": "秘塔 Metaso（中文搜索 API）",
+                "perplexity": "Perplexity（Search API）",
+                "serper": "Serper（Google 搜索接口）",
+                "serpapi": "SerpApi（Google/多引擎 SERP）",
+                "brave": "Brave Search（全球网页检索）",
+                "kagi": "Kagi（高质量无广告搜索）",
+                "you": "You.com（AI 网页与新闻检索）",
+                "linkup": "Linkup（AI Grounding 检索）",
+                "jina": "Jina（s.jina.ai 搜索 + r.jina.ai 正文）",
+                "anysearch": "AnySearch（搜索 + 提取一体）",
+                "ollama": "Ollama（Web Search API）",
+                "deepseek": "DeepSeek（tools/search + fetch）",
+                "parallel": "Parallel（AI Search API）",
+                "querit": "Querit（多语种与代码检索）",
+                "searxng": "SearXNG（自建元搜索引擎实例）",
+                "host_web": "host_web（直接复用宿主内置联网搜索）",
+                "duckduckgo": "DuckDuckGo（免密钥 HTML 抓取）",
+                "bing": "Bing（免密钥 HTML 抓取）",
+            },
+        },
+    )
+    api_key: str = Field(
+        default="",
+        description="API 密钥（仅存在本地 config.toml）。",
+        json_schema_extra={
+            "label": "API 密钥",
+            "input_type": "password",
+            "placeholder": "填入对应平台 API Key；免密钥/SearXNG/host_web 留空",
+        },
+    )
+    endpoint: str = Field(
+        default="",
+        description="接口地址或自定义代理/镜像地址；主流接口留空即用官方地址，SearXNG 填实例地址。",
+        json_schema_extra={
+            "label": "接口地址（选填）",
+            "placeholder": "主流接口留空用官方地址；SearXNG 或中转站填实际 URL",
+        },
+    )
+    name: str = Field(
+        default="",
+        description="后端代号，留空自动按接口类型命名；仅频道引用时需自定义。",
+        json_schema_extra={
+            "label": "后端代号（选填）",
+            "placeholder": "留空自动按接口类型命名（如 bocha）",
+        },
+    )
+    domains: list[str] = Field(
+        default_factory=list,
+        description="该后端优先照顾的网站域名。",
+        json_schema_extra={"label": "优先域名", "hidden": True},
+    )
+    scopes: list[str] = Field(
+        default_factory=list,
+        description="限定适用的范围，留空表示全部可用。",
+        json_schema_extra={"label": "适用范围", "hidden": True},
+    )
+
+
 class SearchSource(PluginConfigBase):
     enabled: bool = Field(
         default=True,
@@ -533,13 +636,21 @@ class Config(PluginConfigBase):
             "hint": "新建垂直频道（如 game、wiki）并填写限定网站后，会自动使用通用后端拼接 site: 检索；勾选默认顺带查则在常规搜索时并发查询。",
         },
     )
-    backends: list[SearchSource] = Field(
+    backends: list[SimpleBackend] = Field(
         default_factory=list,
-        description="集中配置搜索接口与密钥，各频道按代号复用；留空则使用默认免密钥搜索。",
+        description="集中配置搜索接口与密钥，留空自动使用免密钥默认源。",
         json_schema_extra={
             "label": "搜索引擎配置",
             "order": 3,
-            "hint": "留空也可直接使用；推荐配置稳定的后端（如 tavily / searxng / host_web）并在控制台测试连通性。",
+            "hint": "只需选「接口类型」并填入 API Key 即可生效，其余字段均可留空；支持多源自动故障切换。",
+        },
+    )
+    custom_sources: list[SearchSource] = Field(
+        default_factory=list,
+        description="高阶自定义规则源（XPath / JSON 路径提取 / SearXNG 分类引擎指定）。",
+        json_schema_extra={
+            "label": "自定义规则源",
+            "hint": "仅需要自己写 XPath、JSONPath 规则或指定 SearXNG 引擎/请求头时填写。",
         },
     )
     reader_fallback: ReaderConfig = Field(default_factory=ReaderConfig)
@@ -661,6 +772,24 @@ class Config(PluginConfigBase):
                     else channel
                     for channel in values["channels"]
                 ]
+            if isinstance(values.get("backends"), list):
+                simple_list = []
+                custom_list = list(values.get("custom_sources") or [])
+                for item in values["backends"]:
+                    raw = item.model_dump() if isinstance(item, PluginConfigBase) else item
+                    if isinstance(raw, dict):
+                        is_custom = raw.get("kind") in _CUSTOM_ONLY_KINDS or any(
+                            bool(raw.get(field)) for field in _CUSTOM_ONLY_FIELDS
+                        )
+                        if is_custom:
+                            custom_list.append(raw)
+                        else:
+                            simple_list.append(raw)
+                    else:
+                        simple_list.append(item)
+                values["backends"] = simple_list
+                if custom_list:
+                    values["custom_sources"] = custom_list
         return values
 
     @model_validator(mode="after")
@@ -668,17 +797,27 @@ class Config(PluginConfigBase):
         names = [row.name for row in self.channels]
         if not names or any(not name for name in names) or len(names) != len(set(names)):
             raise ValueError("频道名不能为空或重复，至少保留一个频道")
-        used: set[str] = {row.name.strip() for row in self.backends if row.name.strip()}
-        for row in self.backends:
-            if not row.name.strip():
-                candidate = row.kind
+        all_backends = [*self.backends, *self.custom_sources]
+        used: set[str] = {
+            (row["name"] if isinstance(row, dict) else row.name).strip()
+            for row in all_backends
+            if (row["name"] if isinstance(row, dict) else row.name).strip()
+        }
+        for row in all_backends:
+            name = (row["name"] if isinstance(row, dict) else row.name).strip()
+            kind = row["kind"] if isinstance(row, dict) else row.kind
+            if not name:
+                candidate = kind
                 idx = 2
                 while candidate in used:
-                    candidate = f"{row.kind}_{idx}"
+                    candidate = f"{kind}_{idx}"
                     idx += 1
-                row.name = candidate
+                if isinstance(row, dict):
+                    row["name"] = candidate
+                else:
+                    row.name = candidate
                 used.add(candidate)
-        backend_names = [row.name for row in self.backends]
+        backend_names = [row["name"] if isinstance(row, dict) else row.name for row in all_backends]
         if len(backend_names) != len(set(backend_names)):
             raise ValueError("后端名不能重复")
         for channel in self.channels:

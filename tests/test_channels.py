@@ -1,8 +1,59 @@
+import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from conftest import module
+
+
+async def test_passive_unknown_term_json_reaches_search_and_context(json_wrap):
+    p = module.Plugin()
+    p.set_plugin_config({"plugin": {"config_version": "0.1.0"}})
+    p.config.passive_peek.enabled = True
+    p.config.passive_peek.trigger = "unknown_term"
+    query = "带有 ``` 的术语"
+    p._set_context(
+        SimpleNamespace(
+            llm=SimpleNamespace(
+                generate=AsyncMock(
+                    return_value={"success": True, "response": json_wrap(json.dumps({"query": query}))}
+                )
+            ),
+            maisaka=SimpleNamespace(context=SimpleNamespace(append=AsyncMock())),
+            logger=Mock(),
+        )
+    )
+    p.search = AsyncMock(return_value={"results": [{"title": "查询结果"}]})
+    p.in_scope = AsyncMock(return_value=True)
+    await p.peek({"processed_plain_text": "这个术语是什么意思？"}, "s")
+    p.search.assert_awaited_once_with(query)
+    assert "查询结果" in p.ctx.maisaka.context.append.await_args.kwargs["visible_text"]
+    p.ctx.logger.warning.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '```json\n{"query":"术语"}',
+        '```json\n{"query":"术语"}\n```\n解释',
+        '说明：\n```json\n{"query":"术语"}\n```',
+        '```json\n{"query":}\n```',
+        "```json\n[]\n```",
+    ],
+)
+async def test_invalid_passive_query_json_uses_warning_fallback(raw):
+    p = module.Plugin()
+    p.set_plugin_config({"plugin": {"config_version": "0.1.0"}})
+    p.config.passive_peek.trigger = "unknown_term"
+    p._set_context(
+        SimpleNamespace(
+            llm=SimpleNamespace(generate=AsyncMock(return_value={"response": raw})), logger=Mock()
+        )
+    )
+    p.search = AsyncMock()
+    await p.peek({"processed_plain_text": "术语"}, "s")
+    p.search.assert_not_awaited()
+    p.ctx.logger.warning.assert_called_once()
 
 
 @pytest.mark.parametrize("period", ["", "any", "day", "week", "month"])

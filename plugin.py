@@ -22,6 +22,7 @@ from .config_models import Config
 from .ecosystem import ChatIdentity, EcosystemMixin
 from .extraction import clean_text as clean_text
 from .extraction import extract_page
+from .llm_json import strip_json_fence
 from .network import (
     UnsafeTarget,
     origin,
@@ -759,8 +760,7 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                         self.config.passive_peek.instruction + text, model=self.config.passive_peek.model_task
                     )
                     raw = response.get("response") or response.get("text") or "{}"
-                    fenced = re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", raw, re.S | re.I)
-                    query = json.loads(fenced.group(1) if fenced else raw).get("query", "")
+                    query = json.loads(strip_json_fence(raw)).get("query", "")
                     if not query:
                         return
                     data = await self.search(query)

@@ -69,8 +69,11 @@ timeout_seconds = 45
 instruction = "看看这段对话里有没有提到大家可能不太熟的新梗、刚出的作品或具体新闻。需要查一下背景就返回 JSON {\"query\":\"搜索词\"}，不需要就返回 {\"query\":\"\"}。对话："
 
 [[default_sources]]
-name = "duckduckgo"
+enabled = true
 kind = "duckduckgo"
+name = "duckduckgo"
+api_key = ""
+endpoint = "https://html.duckduckgo.com/html/?q={query}"
 search_url = ""
 results_query = ""
 url_query = "url"
@@ -78,16 +81,16 @@ title_query = "title"
 content_query = "content"
 categories = []
 engines = []
-endpoint = "https://html.duckduckgo.com/html/?q={query}"
-api_key = ""
 headers = []
 domains = []
 scopes = []
-enabled = true
 
 [[default_sources]]
-name = "bing"
+enabled = true
 kind = "bing"
+name = "bing"
+api_key = ""
+endpoint = "https://www.bing.com/search?q={query}"
 search_url = ""
 results_query = ""
 url_query = "url"
@@ -95,9 +98,6 @@ title_query = "title"
 content_query = "content"
 categories = []
 engines = []
-endpoint = "https://www.bing.com/search?q={query}"
-api_key = ""
 headers = []
 domains = []
 scopes = []
-enabled = true

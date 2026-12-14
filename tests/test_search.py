@@ -144,6 +144,30 @@ async def test_public_dns_is_pinned_and_redirect_to_private_is_rejected(plugin, 
 
 
 @pytest.mark.asyncio
+async def test_public_fetch_rejects_https_downgrade(plugin, monkeypatch):
+    import socket
+
+    import httpx
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))],
+    )
+    calls = []
+
+    def redirect(request):
+        calls.append(request)
+        return httpx.Response(302, headers={"location": "http://public.example/plain"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(redirect)) as client:
+        plugin.client = client
+        with pytest.raises(ValueError, match="HTTPS"):
+            await plugin.request("https://public.example/")
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
 async def test_every_redirect_resolves_and_validates_dns(plugin, monkeypatch):
     import socket
 

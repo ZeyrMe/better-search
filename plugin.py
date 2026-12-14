@@ -251,6 +251,8 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                                 canonical_url(next_url)
                                 if (headers or payload is not None) and origin(next_url) != current_origin:
                                     raise ValueError("携带凭据的请求不允许跨站重定向")
+                                if current_origin[0] == "https" and origin(next_url)[0] == "http":
+                                    raise ValueError("禁止从 HTTPS 跳转到 HTTP")
                                 if response.status_code in (301, 302, 303):
                                     payload = None
                                 current = next_url

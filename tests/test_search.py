@@ -1,3 +1,5 @@
+from unittest.mock import AsyncMock
+
 import pytest
 from conftest import module
 
@@ -14,6 +16,25 @@ def test_clean_text_removes_script_and_navigation():
         module.clean_text("<nav>menu</nav><main>Hello <b>world</b></main><script>x()</script>")
         == "Hello world"
     )
+
+
+async def test_scoped_peer_must_pass_before_fetch_even_when_cached(plugin):
+    plugin.config.scope.mode = "whitelist"
+    plugin.config.scope.groups = ["allowed"]
+    plugin.config.scope.exclude = ["user:excluded"]
+    plugin.fetch = AsyncMock(return_value={"success": True, "text": "正文"})
+    url = "https://docs.example/item"
+    for group, user in [("outside", "someone"), ("allowed", "excluded"), ("", "")]:
+        scope = dict(platform="qq", group_id=group, user_id=user, stream_id="s")
+        assert (await plugin.api_can_fetch(**scope))["data"] == {"value": False}
+        assert not (await plugin.api_fetch(url, **scope))["success"]
+    plugin.fetch.assert_not_awaited()
+    scope = dict(platform="qq", group_id="allowed", user_id="reader", stream_id="s")
+    assert (await plugin.api_can_fetch(**scope))["data"] == {"value": True}
+    assert (await plugin.api_fetch(url, **scope))["success"]
+    assert (await plugin.api_fetch(url))["success"]
+    plugin.config.enabled = False
+    assert (await plugin.api_can_fetch(**scope))["data"] == {"value": False}
 
 
 @pytest.mark.asyncio

@@ -2,7 +2,7 @@
 
 更自然的麦麦联网搜索与网页正文抓取工具：零配置免 API Key 开箱可用，支持 Tavily、博查、Exa、Brave、Serper、Jina、SearXNG、复用宿主搜索与自定义规则自动切换；可按用途划分搜索频道与限定网站，可选后台自动查链接背景，支持白名单与 WebUI 连通测试。
 
-![Version](https://img.shields.io/badge/version-0.4.0-brightgreen)
+![Version](https://img.shields.io/badge/version-0.4.1-brightgreen)
 ![MaiBot](https://img.shields.io/badge/MaiBot-1.4.8%2B-2f81f7)
 ![SDK](https://img.shields.io/badge/SDK-2.23.0-0e8a16)
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776ab)
@@ -11,7 +11,7 @@
 
 | 项目 | 说明 |
 |---|---|
-| 当前版本 | `0.4.0` |
+| 当前版本 | `0.4.1` |
 | 兼容范围 | MaiBot `1.4.8+` / SDK `2.23.0` |
 | 额外依赖 | `httpx`、`beautifulsoup4`、`trafilatura`、`charset-normalizer` |
 | 问题反馈 | [GitHub Issues](https://github.com/ZeyrMe/better-search/issues) |
@@ -94,13 +94,23 @@ sites = ["zh.wikipedia.org"]
 | `timeout_seconds` | `8.0` | 高级设置：单个搜索源或网页请求超时时间（秒） |
 | `cache_minutes` | `30` | 高级设置：搜索结果和网页正文在内存中的缓存时长（分钟） |
 
+### 后台自动搜索
+
+`passive_peek.enabled` 默认关闭。开启后，插件会跳过自己的消息、系统通知和其他插件已标记 `service_handled` 的消息，并去掉引用内容。`passive_peek.trigger` 决定如何处理剩余正文。
+
+- `url` 只读取第一条 HTTP 或 HTTPS 链接，不调用模型判断。普通聊天不会占用冷却时间。
+- `unknown_term` 先去掉网址，再请模型从剩余文字中提取搜索词。只有链接、标点或图片占位符时不会调用模型，也不会占用冷却时间。这个模式不会直接打开消息里的网址。
+
+同一会话在实际开始抓取或调用判断模型后进入冷却，默认 600 秒。结果只补充到会话上下文，不会发消息。
+
 ## 命令与工具
 
 | 类别 | 名称 | 说明 |
 |---|---|---|
 | 对话工具 | `smart_search(query, category, site, time_range)` | 按频道、指定站点和时间范围联网搜索资料 |
 | 对话工具 | `smart_fetch(url, offset=0)` | 抓取并提取指定网页的正文内容，支持传入 `offset` 分段继续阅读（带内存缓存） |
-| 联动 API | `query(...)` / `fetch(url)` | 供 `mai-insights` 等插件调用检索与原文补全 |
+| 联动 API | `query(...)` / `fetch(url, offset=0, ...)` | 供见闻等插件检索与补全 RSS 原文。提供会话参数时，`fetch` 在读取和命中缓存前检查范围 |
+| 联动 API | `can_fetch(platform, group_id="", user_id="", stream_id="")` | 供深读检查插件开关和指定会话范围，返回布尔 `data.value`，不访问网页 |
 | WebUI 控件 | `一键后端连通检查` / `清空搜索与正文缓存` | 测试各搜索源可用性并查看模型当前可见的频道说明 |
 
 <details>
@@ -118,7 +128,8 @@ python3.13 -m venv .venv
 
 本插件可单独使用；与同系列插件一起安装时会自动联动：
 
-- **搭配 `mai-insights`**：见闻插件在整批汇总前会自动调用本插件的 `fetch` 接口，为摘要过短的 RSS 链接抓取正文以提升总结准确度。
+- **搭配 `deep-extract`** 时，普通网页按需交给搜索读取。深读的群卡片不会触发普通网页抓取。后台读取普通网页需要单独开启深读的 `insights_web_enabled` 和见闻联动。本插件自己的 `passive_peek` 是独立开关，默认关闭。
+- **搭配 `mai-insights`** 时，见闻可以调用 `fetch` 为 RSS 补充正文。此类后台请求不带会话身份。见闻 0.4.1 起不再为收到的群分享重复抓取原文。
 - **搭配 `mai-circle`**：生效范围 `[scope]` 支持使用 `@set:集合名` 与 `@tag:标签名` 引用公共名单。
 
 同系列插件：

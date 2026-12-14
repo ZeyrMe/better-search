@@ -510,7 +510,7 @@ class PeekConfig(PluginConfigBase):
                 "url": "url（仅在消息包含 HTTP 链接时抓取标题和正文）",
                 "unknown_term": "unknown_term（由小模型判断消息中是否有需要查背景的新词）",
             },
-            "hint": "url 模式不消耗模型额度；unknown_term 会调用指定小模型判断是否值得搜索。",
+            "hint": "url 只读取新正文中的首条链接。unknown_term 去掉引用和网址后，让小模型判断剩余文字是否值得搜索。",
         },
     )
     model_task: str = Field(

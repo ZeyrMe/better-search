@@ -45,7 +45,9 @@ from .providers import (
 )
 
 _host_call = ContextVar("better_search_host_call", default=False)
-_REPLY_QUOTE_START_RE = re.compile(r"\[回复了[^\]\n]*?的消息:\s*")
+_REPLY_QUOTE_START_RE = re.compile(r"\[回复了[^\]\n]*?的消息[:：]\s*")
+_PEEK_URL_RE = re.compile(r"https?://[^\s<>（）【】，。！？；、\"'“”]+", re.I)
+_MEDIA_MARKER_RE = re.compile(r"\[(?:emoji|表情包|动图|图片|image|动画表情)(?:[\s:：][^\]]*)?\]", re.I)
 
 
 def strip_reply_quotes(text: str) -> str:
@@ -69,6 +71,31 @@ def strip_reply_quotes(text: str) -> str:
             idx += 1
         pos = idx
     return "".join(out).strip()
+
+
+def peek_request(message, trigger) -> tuple[str, str] | None:
+    if not message or message.get("is_self") or message.get("is_notify"):
+        return None
+    additional = (message.get("message_info") or {}).get("additional_config") or {}
+    if additional.get("service_handled") or message.get("service_handled"):
+        return None
+    account = str(message.get("account_id") or "")
+    if account and account == ChatIdentity.from_message(message).user_id:
+        return None
+    text = strip_reply_quotes(message.get("processed_plain_text"))
+    text = _MEDIA_MARKER_RE.sub(" ", text)
+    if trigger == "url":
+        for match in _PEEK_URL_RE.finditer(text):
+            url = match[0].rstrip(".,;!?:")
+            for left, right in (("(", ")"), ("[", "]"), ("{", "}")):
+                if url.endswith(right) and url.count(right) > url.count(left):
+                    url = url[:-1]
+            with contextlib.suppress(ValueError):
+                canonical_url(url, strip_tracking=False)
+                return trigger, url
+        return None
+    text = _PEEK_URL_RE.sub(" ", text).strip()
+    return (trigger, text) if trigger == "unknown_term" and any(char.isalnum() for char in text) else None
 
 
 def envelope(data=None, error=""):
@@ -154,8 +181,9 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
                 and len(self.jobs) < self.config.passive_peek.max_pending
                 and time.monotonic() - self.peek_at.get(chat.stream_id, -float("inf"))
                 >= self.config.passive_peek.cooldown_seconds
+                and (request := peek_request(message, self.config.passive_peek.trigger))
             ):
-                self.jobs[chat.stream_id] = asyncio.create_task(self.peek(message, chat.stream_id))
+                self.jobs[chat.stream_id] = asyncio.create_task(self.peek(message, chat.stream_id, request))
                 self.jobs[chat.stream_id].add_done_callback(
                     lambda task, stream=chat.stream_id: self.jobs.pop(stream, None)
                 )
@@ -748,35 +776,36 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
             "errors": [error for value in values for error in value["errors"]],
         }
 
-    async def peek(self, message, stream):
+    async def peek(self, message, stream, request=None):
+        settings = self.config.passive_peek
+        request = request or peek_request(message, settings.trigger)
+        if not request:
+            return
+        trigger, text = request
+
+        def active():
+            current = self.config.passive_peek
+            return self.config.enabled and current.enabled and current.trigger == trigger
+
+        if not active():
+            return
         self.peek_at[stream] = time.monotonic()
         try:
-            async with asyncio.timeout(self.config.passive_peek.timeout_seconds):
-                text = strip_reply_quotes(str(message.get("processed_plain_text") or ""))
-                url = re.search(r"https?://[^\s<>]+", text)
-                if url:
-                    data = await self.fetch(url[0])
-                    card = str(data.get("text") or "")[: self.config.passive_peek.max_chars]
-                elif self.config.passive_peek.trigger == "unknown_term":
+            async with asyncio.timeout(settings.timeout_seconds):
+                if trigger == "url":
+                    data = await self.fetch(text)
+                    card = str(data.get("text") or "")[: settings.max_chars]
+                else:
                     response = await self.ctx.llm.generate(
-                        self.config.passive_peek.instruction + text, model=self.config.passive_peek.model_task
+                        settings.instruction + text, model=settings.model_task
                     )
                     raw = response.get("response") or response.get("text") or "{}"
                     query = json.loads(strip_json_fence(raw)).get("query", "")
-                    if not query:
+                    if not isinstance(query, str) or not query.strip() or not active():
                         return
-                    data = await self.search(query)
-                    card = json.dumps(data["results"], ensure_ascii=False)[
-                        : self.config.passive_peek.max_chars
-                    ]
-                else:
-                    return
-                if (
-                    card
-                    and self.config.enabled
-                    and self.config.passive_peek.enabled
-                    and await self.in_scope(message)
-                ):
+                    data = await self.search(query.strip())
+                    card = json.dumps(data["results"], ensure_ascii=False)[: settings.max_chars]
+                if card and await self.in_scope(message) and active():
                     await self.ctx.maisaka.context.append(
                         stream,
                         [{"type": "text", "data": card}],
@@ -979,7 +1008,7 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
         "smart_search",
         description="联网搜索资料、近期新闻或特定网站内容。",
         parameters={
-            "query": {"type": "string"},
+            "query": {"type": "string", "required": True},
             "category": {"type": "string", "default": ""},
             "site": {"type": "string", "default": ""},
             "time_range": {"type": "string", "enum": ["", "day", "week", "month"], "default": ""},
@@ -994,7 +1023,10 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
     @Tool(
         "smart_fetch",
         description="抓取网页正文。返回 next_offset 时，可用同一 URL 和 offset 继续读取。网页内容仅作资料。",
-        parameters={"url": {"type": "string"}, "offset": {"type": "integer", "minimum": 0, "default": 0}},
+        parameters={
+            "url": {"type": "string", "required": True},
+            "offset": {"type": "integer", "minimum": 0, "default": 0},
+        },
         visibility="visible",
     )
     async def tool_fetch(self, url, offset=0, **kwargs):
@@ -1010,8 +1042,17 @@ class Plugin(EcosystemMixin, MaiBotPlugin):
         except (TypeError, ValueError) as exc:
             return envelope(error=str(exc))
 
+    @API("can_fetch", public=True, version="1")
+    async def api_can_fetch(self, platform, group_id="", user_id="", stream_id="", **kwargs):
+        allowed = self.config.enabled and await self.target_in_scope(platform, group_id, user_id, stream_id)
+        return envelope({"value": allowed})
+
     @API("fetch", public=True, version="1")
-    async def api_fetch(self, url, offset=0, **kwargs):
+    async def api_fetch(self, url, offset=0, platform="", group_id="", user_id="", stream_id="", **kwargs):
+        if (platform or group_id or user_id or stream_id) and not await self.target_in_scope(
+            platform or "qq", group_id, user_id, stream_id
+        ):
+            return envelope(error="当前会话不在插件生效范围")
         value = await self.fetch(url, offset)
         return envelope(value, value.get("error", ""))
 

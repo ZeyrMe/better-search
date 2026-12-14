@@ -1,9 +1,119 @@
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 from conftest import module
+
+
+@pytest.fixture
+def background_search():
+    plugin = module.Plugin()
+    plugin.set_plugin_config({"plugin": {"config_version": "0.1.0"}})
+    plugin._set_context(
+        SimpleNamespace(
+            llm=SimpleNamespace(generate=AsyncMock(return_value={"response": '{"query":"新词"}'})),
+            maisaka=SimpleNamespace(context=SimpleNamespace(append=AsyncMock())),
+            logger=Mock(),
+        )
+    )
+    plugin.fetch = AsyncMock(return_value={"text": "网页正文"})
+    plugin.search = AsyncMock(return_value={"results": [{"title": "新词解释"}]})
+    return plugin
+
+
+def inbound(text, **fields):
+    return {
+        "session_id": "room",
+        "processed_plain_text": text,
+        "message_info": {"user_info": {"user_id": "reader"}, "group_info": {"group_id": "group"}},
+        **fields,
+    }
+
+
+async def test_background_search_defaults_off_and_remembers_route(background_search):
+    plugin = background_search
+    assert not plugin.config.passive_peek.enabled
+    await plugin.remember_scope(inbound("https://news.example/one"))
+    assert plugin.scope_gate.routes["room"].group_id == "group"
+    assert not plugin.jobs and not plugin.peek_at
+
+
+@pytest.mark.parametrize("trigger", ["url", "unknown_term"])
+@pytest.mark.parametrize("reason", ["handled", "self", "account", "notify", "quote", "empty"])
+async def test_ineligible_messages_never_start_peek_or_use_cooldown(background_search, trigger, reason):
+    plugin = background_search
+    plugin.config.passive_peek.enabled = True
+    plugin.config.passive_peek.trigger = trigger
+    message = inbound("新词 https://news.example/one")
+    if reason == "handled":
+        message["message_info"]["additional_config"] = {
+            "service_handled": True,
+            "service_handled_plugin": "zeyr.deep-extract",
+        }
+    elif reason == "self":
+        message["is_self"] = True
+    elif reason == "account":
+        message["account_id"] = "reader"
+    elif reason == "notify":
+        message["is_notify"] = True
+    elif reason == "quote":
+        message["processed_plain_text"] = "[回复了甲的消息: [图片] 看 https://quoted.example/old] 🎉"
+    else:
+        message["processed_plain_text"] = "[图片] ……！"
+    assert await plugin.remember_scope(message) == {"action": "continue"}
+    assert not plugin.jobs and not plugin.peek_at
+    plugin.ctx.llm.generate.assert_not_awaited()
+    plugin.fetch.assert_not_awaited()
+    plugin.search.assert_not_awaited()
+
+
+async def test_url_peek_skips_ordinary_chat_and_reads_first_new_link_only(background_search):
+    plugin = background_search
+    plugin.config.passive_peek.enabled = True
+    await plugin.remember_scope(inbound("今天吃什么？"))
+    assert not plugin.jobs and not plugin.peek_at
+    message = inbound(
+        "[回复了甲的消息: https://old.example/] 看看 HTTPS://news.example/one，https://other.example/"
+    )
+    await plugin.remember_scope(message)
+    await asyncio.gather(*plugin.jobs.values())
+    await plugin.remember_scope(inbound("https://news.example/two"))
+    assert not plugin.jobs and "room" in plugin.peek_at
+    plugin.fetch.assert_awaited_once_with("HTTPS://news.example/one")
+    plugin.ctx.llm.generate.assert_not_awaited()
+    plugin.search.assert_not_awaited()
+    assert plugin.ctx.maisaka.context.append.await_args.kwargs["visible_text"] == "网页正文"
+
+
+async def test_term_peek_removes_quotes_and_urls_before_model_and_skips_link_only(background_search):
+    plugin = background_search
+    settings = plugin.config.passive_peek
+    settings.enabled = True
+    settings.trigger = "unknown_term"
+    await plugin.remember_scope(inbound("https://one.example/，HTTPS://two.example/！[图片]"))
+    assert not plugin.jobs and not plugin.peek_at
+    message = inbound("[回复了甲的消息：旧词 https://old.example/] 这个新词怎么用？ https://news.example/a")
+    await plugin.remember_scope(message)
+    await asyncio.gather(*plugin.jobs.values())
+    plugin.fetch.assert_not_awaited()
+    plugin.ctx.llm.generate.assert_awaited_once_with(
+        settings.instruction + "这个新词怎么用？", model=settings.model_task
+    )
+    plugin.search.assert_awaited_once_with("新词")
+    assert "新词解释" in plugin.ctx.maisaka.context.append.await_args.kwargs["visible_text"]
+
+
+async def test_switching_peek_trigger_discards_queued_work(background_search):
+    plugin = background_search
+    plugin.config.passive_peek.enabled = True
+    await plugin.remember_scope(inbound("解释新词 https://news.example/one"))
+    plugin.config.passive_peek.trigger = "unknown_term"
+    await asyncio.gather(*plugin.jobs.values())
+    assert not plugin.peek_at
+    plugin.ctx.llm.generate.assert_not_awaited()
+    plugin.fetch.assert_not_awaited()
 
 
 async def test_passive_unknown_term_json_reaches_search_and_context(json_wrap):
@@ -44,6 +154,7 @@ async def test_passive_unknown_term_json_reaches_search_and_context(json_wrap):
 async def test_invalid_passive_query_json_uses_warning_fallback(raw):
     p = module.Plugin()
     p.set_plugin_config({"plugin": {"config_version": "0.1.0"}})
+    p.config.passive_peek.enabled = True
     p.config.passive_peek.trigger = "unknown_term"
     p._set_context(
         SimpleNamespace(
